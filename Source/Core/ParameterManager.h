@@ -17,6 +17,9 @@ inline juce::String link (int l, int k, bool amount)
     return layerPrefix (l) + "link" + juce::String (kLinks[k].from + 1) + juce::String (kLinks[k].to + 1) + (amount ? "_amount" : "_mode");
 }
 inline juce::String mod (int l, int s, int part)   { return layerPrefix (l) + "mod" + juce::String (s + 1) + "_" + slot::names[part]; }
+inline juce::String arp (int l, int p)             { return layerPrefix (l) + "arp_" + arp::names[p]; }
+inline juce::String seq (int l, int p)             { return layerPrefix (l) + "seq_" + seq::names[p]; }
+inline juce::String clock (int l, int p)           { return layerPrefix (l) + "clock_" + clk::names[p]; }
 inline juce::String layer (int l, int p)           { return layerPrefix (l) + "layer_" + layer::names[p]; }
 inline juce::String global (int p)                 { return juce::String ("g_") + global::names[p]; }
 }

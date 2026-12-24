@@ -8,6 +8,7 @@
 #include "../GUI/Pages/ModulationPage.h"
 #include "../GUI/Pages/OscillatorPage.h"
 #include "../GUI/Pages/ResonatorPage.h"
+#include "../GUI/Pages/SequencerPage.h"
 #include "../GUI/Pages/WavetablePage.h"
 #include "../GUI/Pages/SystemPage.h"
 
@@ -17,7 +18,7 @@ namespace colours = penta::colours;
 namespace { constexpr int kScales[] { 50, 60, 75, 90, 100, 110, 125, 150 }; }
 
 PentaforgeEditor::PentaforgeEditor (PentaforgeProcessor& p)
-    : AudioProcessorEditor (p), processor (p), context { p.wavetables, p.undo, p.toGui, p.samples, p.patches, p.shapes, {}, {}, {}, {}, {} }, bypassAttachment (p.state, penta::ids::global (penta::global::bypass), bypass),
+    : AudioProcessorEditor (p), processor (p), context { p.wavetables, p.undo, p.toGui, p.samples, p.patches, p.shapes, p.sequences, {}, {}, {}, {}, {} }, bypassAttachment (p.state, penta::ids::global (penta::global::bypass), bypass),
       keyboard (p.screenKeys, p.toGui)
 {
     setLookAndFeel (&look);
@@ -60,6 +61,7 @@ PentaforgeEditor::PentaforgeEditor (PentaforgeProcessor& p)
     context.editFilters = [this, filterIndex] { showPage (filterIndex); };
     addLayerPage<penta::ModulationPage> ("MOD", context);
     addLayerPage<penta::MatrixPage> ("MATRIX");
+    addLayerPage<penta::SequencerPage> ("SEQ", context);
     addPage ("LAYERS", new penta::LayersPage (p.state));
     addPage ("SYSTEM", new penta::SystemPage (p.state));
 

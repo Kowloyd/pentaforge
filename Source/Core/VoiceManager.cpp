@@ -28,8 +28,20 @@ void VoiceManager::setVoices (int a, int b) noexcept
     }
 }
 
-void VoiceManager::noteOn (int layer, int key, int ch, float velocity) noexcept
+void VoiceManager::setMpe (MpeMode mode, int lower, int upper, float bendRange) noexcept
 {
+    mpeBend = bendRange;
+    if (mode == mpeMode && lower == mpeLower && upper == mpeUpper) return;
+    mpeMode = mode;
+    mpeLower = lower;
+    mpeUpper = upper;
+    zones.set (mode, lower, upper);
+}
+
+void VoiceManager::noteOn (const Voice::Note& note) noexcept
+{
+    const int layer = note.layer, key = note.key, ch = juce::jlimit (1, kNumMidiChannels, note.channel);
+    if (zones.masterOf (ch) != 0 && note.id == 0) channels[index (ch)].settle(); // its bend arrived before it
     if (first[layer] >= last[layer]) return;
     for (auto& v : voices)
         if (v.getNote().layer == layer && v.matches (key, ch) && ! v.isReleasing())
@@ -47,15 +59,25 @@ void VoiceManager::noteOn (int layer, int key, int ch, float velocity) noexcept
         if (oldest == nullptr || v.getOrder() < oldest->getOrder()) oldest = &v;
     }
     if (chosen == nullptr) chosen = quietest != nullptr ? quietest : oldest;
-    chosen->start ({ layer, key, juce::jlimit (1, kNumMidiChannels, ch), velocity }, ++counter);
+    auto n = note;
+    n.channel = ch;
+    chosen->start (n, ++counter);
+}
+
+void VoiceManager::stopGenerated (std::uint32_t id) noexcept
+{
+    for (auto& v : voices)
+        if (v.isHeld() && v.getNote().id == id) v.noteOff();
 }
 
 void VoiceManager::noteOff (int key, int ch) noexcept
 {
     for (auto& v : voices)
-        if (v.isHeld() && ! v.sustained && v.matches (key, ch))
+        if (v.isHeld() && ! v.sustained && v.getNote().id == 0 && v.matches (key, ch))
         {
-            if (channels[index (ch)].sustain) v.sustained = true;
+            const int master = zones.masterOf (ch);
+            if (master != 0) v.keepExpression (channels[index (ch)]);
+            if (channels[index (ch)].sustain || (master != 0 && channels[index (master)].sustain)) v.sustained = true;
             else                              v.noteOff();
         }
 }
@@ -65,7 +87,7 @@ void VoiceManager::setSustain (int ch, bool down) noexcept
     channels[index (ch)].sustain = down;
     if (! down)
         for (auto& v : voices)
-            if (v.sustained && v.getNote().channel == ch)
+            if (v.sustained && zones.reaches (ch, v.getNote().channel))
                 v.noteOff();
 }
 
@@ -78,13 +100,13 @@ void VoiceManager::setPolyPressure (int key, int ch, float p) noexcept
 void VoiceManager::releaseAll (int ch) noexcept
 {
     for (auto& v : voices)
-        if (v.isHeld() && (ch == 0 || v.getNote().channel == ch)) v.noteOff();
+        if (v.isHeld() && (ch == 0 || zones.reaches (ch, v.getNote().channel))) v.noteOff();
 }
 
 void VoiceManager::silenceAll (int ch) noexcept
 {
     for (auto& v : voices)
-        if (ch == 0 || v.getNote().channel == ch) v.reset();
+        if (ch == 0 || zones.reaches (ch, v.getNote().channel)) v.reset();
 }
 
 void VoiceManager::render (const LayerContext* layers, float tuning, float bendRange, float* left, float* right, int n) noexcept
@@ -96,6 +118,8 @@ void VoiceManager::render (const LayerContext* layers, float tuning, float bendR
         glide (c.bendStart, c.bendEnd, c.bend);
         glide (c.wheelStart, c.wheelEnd, c.wheel);
         glide (c.pressureStart, c.pressureEnd, c.pressure);
+        glide (c.slideStart, c.slideEnd, c.slide);
+        glide (c.expressionStart, c.expressionEnd, c.expression);
     }
 
     int load = 0, grainsLeft = kGrainBudget, modesLeft = kModeBudget;
@@ -104,7 +128,7 @@ void VoiceManager::render (const LayerContext* layers, float tuning, float bendR
         if (v.isActive())
         {
             const int own = v.getUnisonLoad();
-            v.render ({ layers, channels.data(), tuning, bendRange, juce::jmax (0, kUnisonBudget - (load - own)), left, right, n, tempo, &grainsLeft, &modesLeft });
+            v.render ({ layers, channels.data(), tuning, bendRange, &zones, mpeBend, juce::jmax (0, kUnisonBudget - (load - own)), left, right, n, tempo, &grainsLeft, &modesLeft });
             load += v.getUnisonLoad() - own;
         }
 }

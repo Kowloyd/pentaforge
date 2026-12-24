@@ -7,7 +7,7 @@ using namespace juce;
 
 namespace
 {
-constexpr int kPhase1 = 1, kPhase2 = 2, kPhase3 = 3, kPhase4 = 4, kPhase5 = 5, kPhase6 = 6, kPhase7 = 7; // version hints: hosts sort by them, so each phase gets a higher one
+constexpr int kPhase1 = 1, kPhase2 = 2, kPhase3 = 3, kPhase4 = 4, kPhase5 = 5, kPhase6 = 6, kPhase7 = 7, kPhase8 = 8; // version hints: hosts sort by them, so each phase gets a higher one
 
 NormalisableRange<float> logRange (float lo, float hi)
 {
@@ -239,6 +239,40 @@ void addLayer (AudioProcessorValueTreeState::ParameterLayout& layout, int l)
             b.choice (id (slot::on), n + " On", { "Off", "On" }, 1, kPhase7);
         }
     }));
+    const StringArray lengths { "1 bar", "1/2", "1/4", "1/4 T", "1/8 dot", "1/8", "1/8 T", "1/16 dot", "1/16", "1/16 T", "1/32", "1/32 T" };
+    jassert (lengths.size() == kNumStepLengths);
+    layout.add (makeGroup (prefix + "arp", "Layer " + letter + " Arpeggiator", [&] (Builder b)
+    {
+        const auto n = [&] (const char* t) { return letter + " Arp " + t; };
+        const auto id = [&] (int p) { return ids::arp (l, p); };
+        auto written = lengths;
+        written.insert (0, "Step");
+        b.choice (id (arp::on), n ("On"), { "Off", "On" }, 0, kPhase8);
+        b.choice (id (arp::mode), n ("Mode"), { "Up", "Down", "Up/Down", "Random", "As played", "Chord" }, 0, kPhase8);
+        b.choice (id (arp::rate), n ("Rate"), lengths, 8, kPhase8);
+        b.whole (id (arp::octaves), n ("Octaves"), 1, 4, 1, kPhase8);
+        b.real (id (arp::gate), n ("Gate"), { 0.05f, 1.0f }, 0.6f, percent, kPhase8);
+        b.real (id (arp::swing), n ("Swing"), unit, 0.0f, percent, kPhase8);
+        b.choice (id (arp::latch), n ("Keys"), { "Off", "Hold", "Latch" }, 0, kPhase8);
+        b.choice (id (arp::velocity), n ("Velocity"), { "As played", "Accent 2", "Accent 3", "Accent 4", "Rising", "Falling", "Random" }, 0, kPhase8);
+        b.choice (id (arp::length), n ("Note Length"), written, 0, kPhase8);
+    }));
+    layout.add (makeGroup (prefix + "seq", "Layer " + letter + " Sequencer", [&] (Builder b)
+    {
+        const auto n = [&] (const char* t) { return letter + " Seq " + t; };
+        const auto id = [&] (int p) { return ids::seq (l, p); };
+        b.choice (id (seq::mode), n ("Mode"), { "Off", "Lanes", "Notes" }, 0, kPhase8);
+        b.choice (id (seq::start), n ("Start"), { "Keys", "Song" }, 0, kPhase8);
+        b.choice (id (seq::rate), n ("Rate"), lengths, 8, kPhase8);
+        b.whole (id (seq::length), n ("Steps"), 1, kNumSteps, 16, kPhase8);
+        b.choice (id (seq::direction), n ("Direction"), { "Forward", "Backward", "Ping-pong", "Random" }, 0, kPhase8);
+        b.real (id (seq::swing), n ("Swing"), unit, 0.0f, percent, kPhase8);
+    }));
+    layout.add (makeGroup (prefix + "clock", "Layer " + letter + " Clock", [&] (Builder b)
+    {
+        b.choice (ids::clock (l, clk::source), letter + " Clock", { "Host", "Internal" }, 0, kPhase8);
+        b.real (ids::clock (l, clk::tempo), letter + " Tempo", { 20.0f, 300.0f, 0.1f }, 120.0f, format ([] (float v) { return withUnit (v, 1, " bpm"); }, number), kPhase8);
+    }));
     layout.add (makeGroup (prefix + "layer", "Layer " + letter, [&] (Builder b)
     {
         const auto n = [&] (const char* t) { return "Layer " + letter + " " + t; };
@@ -274,6 +308,10 @@ AudioProcessorValueTreeState::ParameterLayout ParameterManager::createLayout()
         b.choice (ids::global (global::mode), "Layer Mode", { "Single", "Dual" }, 0);
         b.whole (ids::global (global::voicesA), "Voices for Layer A", 1, kMaxVoices - 1, kMaxVoices / 2);
         b.real (ids::global (global::balance), "Layer Balance", bipolar, 0.0f, sided ("A", "B", "A = B"));
+        b.choice (ids::global (global::mpe), "MPE", { "Off", "Lower zone", "Upper zone", "Both zones" }, 0, kPhase8, false);
+        b.whole (ids::global (global::mpeLower), "MPE Lower Channels", 1, 15, 15, kPhase8);
+        b.whole (ids::global (global::mpeUpper), "MPE Upper Channels", 1, 15, 7, kPhase8);
+        b.whole (ids::global (global::mpeBend), "MPE Bend Range", 0, 96, 48, kPhase8);
     }));
     return layout;
 }
@@ -309,6 +347,9 @@ ParameterManager::ParameterManager (AudioProcessorValueTreeState& s)
             for (int p = 0; p < lfo::count; ++p) bind (v.lfo[i][p], ids::lfo (l, i, p));
         for (int m = 0; m < kNumModSlots; ++m)
             for (int p = 0; p < slot::count; ++p) bind (v.mod[m][p], ids::mod (l, m, p));
+        for (int p = 0; p < arp::count; ++p) bind (v.arp[p], ids::arp (l, p));
+        for (int p = 0; p < seq::count; ++p) bind (v.seq[p], ids::seq (l, p));
+        for (int p = 0; p < clk::count; ++p) bind (v.clock[p], ids::clock (l, p));
         for (int p = 0; p < layer::count; ++p) bind (v.layer[p], ids::layer (l, p));
     }
     for (int p = 0; p < global::count; ++p) bind (shape.global[p], ids::global (p));

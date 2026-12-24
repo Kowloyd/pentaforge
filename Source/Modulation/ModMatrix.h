@@ -7,11 +7,13 @@ namespace penta::mod
 {
 // Saved projects store positions in this list: only ever append.
 enum Source { none, envelope2, lfo1, velocity, key, modWheel, aftertouch, pitchBend, random,
-              envelope1, envelope3, envelope4, envelope5, envelope6, lfo2, lfo3, lfo4, lfo5, lfo6, follower, sourceCount };
+              envelope1, envelope3, envelope4, envelope5, envelope6, lfo2, lfo3, lfo4, lfo5, lfo6, follower,
+              mpePressure, mpeSlide, mpePitch, expression, lane1, lane2, lane3, lane4, sourceCount };
 using Sources = std::array<float, sourceCount>;
 constexpr int kEnvelopeSource[kNumEnvelopes] { envelope1, envelope2, envelope3, envelope4, envelope5, envelope6 };
 constexpr int kLfoSource[kNumLfos] { lfo1, lfo2, lfo3, lfo4, lfo5, lfo6 };
-constexpr bool isBipolar (int source) noexcept { return source == key || source == pitchBend || source == random || source == lfo1 || (source >= lfo2 && source <= lfo6); }
+constexpr bool isBipolar (int source) noexcept { return source == key || source == pitchBend || source == random || source == lfo1 || (source >= lfo2 && source <= lfo6)
+                                                                 || source == mpeSlide || source == mpePitch || (source >= lane1 && source <= lane4); }
 
 const juce::StringArray& sourceNames();
 const juce::StringArray& destinationNames();

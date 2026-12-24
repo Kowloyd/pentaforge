@@ -12,7 +12,10 @@ public:
     /** voicesB of 0 means Single mode: only Layer A sounds. */
     void setVoices (int voicesA, int voicesB) noexcept;
 
-    void noteOn (int layer, int key, int channel, float velocity) noexcept;
+    void setMpe (MpeMode, int lowerMembers, int upperMembers, float bendRange) noexcept;
+    const MpeZones& getZones() const noexcept { return zones; }
+    void noteOn (const Voice::Note&) noexcept;
+    void stopGenerated (std::uint32_t id) noexcept;
     void noteOff (int key, int channel) noexcept;
     void setSustain (int channel, bool down) noexcept;
     void setPolyPressure (int key, int channel, float) noexcept;
@@ -34,6 +37,10 @@ private:
     std::array<Voice, kMaxVoices> voices;
     std::array<ChannelState, kNumMidiChannels> channels;
     int first[kNumLayers] { 0, kMaxVoices }, last[kNumLayers] { kMaxVoices, kMaxVoices };
+    MpeZones zones;
+    MpeMode mpeMode = MpeMode::off;
+    int mpeLower = 0, mpeUpper = 0;
+    float mpeBend = 48.0f;
     double sampleRate = 44100.0, tempo = 120.0;
     juce::uint32 counter = 0;
 };

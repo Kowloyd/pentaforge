@@ -13,6 +13,7 @@ PentaforgeProcessor::PentaforgeProcessor()
 
 void PentaforgeProcessor::prepareToPlay (double sampleRate, int maximumBlockSize)
 {
+    synth.setRecorder (&toGui.played);
     synth.prepare (sampleRate);
     monoScratch.assign (static_cast<size_t> (jmax (1, maximumBlockSize)), 0.0f);
 }
@@ -51,6 +52,7 @@ void PentaforgeProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& 
     synth.setSamples (samples.acquire());
     synth.updatePatches (patches);
     synth.updateShapes (shapes);
+    synth.updateSequences (sequences);
     double tempo = 120.0, beat = 0.0; // when the host does not say
     bool playing = false;
     if (auto* transport = getPlayHead())
@@ -66,7 +68,7 @@ void PentaforgeProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& 
     while (screenKeys.pop (key))
     {
         if (key.velocity > 0.0f) synth.noteOn (key.note, 1, key.velocity, true);
-        else                     synth.voices.noteOff (key.note, 1);
+        else                     synth.noteOff (key.note, 1);
     }
 
     if (total > 0 && buffer.getNumChannels() > 0)
@@ -107,6 +109,7 @@ void PentaforgeProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& 
     midi.clear();
 
     toGui.activeVoices.store (synth.voices.countActive(), std::memory_order_relaxed);
+    for (int l = 0; l < penta::kNumLayers; ++l) toGui.sequencerStep[l].store (synth.getSequencerStep (l), std::memory_order_relaxed);
     for (int l = 0; l < penta::kNumLayers; ++l)
         for (int i = 0; i < penta::kNumLfos; ++i) toGui.lfo[l][i].store (synth.voices.getLfo (l, i), std::memory_order_relaxed);
     for (int n = 0; n < 128; ++n)
@@ -134,6 +137,8 @@ void PentaforgeProcessor::getStateInformation (MemoryBlock& dest)
     tree.appendChild (patches.save(), nullptr);
     tree.removeChild (tree.getChildWithName (penta::ModShapeStore::kTreeType), nullptr);
     tree.appendChild (shapes.save(), nullptr);
+    tree.removeChild (tree.getChildWithName (penta::SeqPattern::kTreeType), nullptr);
+    tree.appendChild (sequences.save(), nullptr);
     if (const auto xml = tree.createXml()) copyXmlToBinary (*xml, dest);
 }
 
@@ -156,6 +161,8 @@ void PentaforgeProcessor::setStateInformation (const void* data, int size)
     tree.removeChild (tree.getChildWithName (penta::FmPatchStore::kTreeType), nullptr);
     shapes.load (tree.getChildWithName (penta::ModShapeStore::kTreeType));
     tree.removeChild (tree.getChildWithName (penta::ModShapeStore::kTreeType), nullptr);
+    sequences.load (tree.getChildWithName (penta::SeqPattern::kTreeType));
+    tree.removeChild (tree.getChildWithName (penta::SeqPattern::kTreeType), nullptr);
     state.replaceState (tree);
     undo.clear();
 }

@@ -2,7 +2,9 @@
 #include "Controls.h"
 #include "../Core/ParameterManager.h"
 #include "../Core/ParameterUndo.h"
+#include "../Sequencer/SeqPattern.h"
 #include "../Utilities/AudioToGui.h"
+#include "../Utilities/SharedStore.h"
 
 namespace penta
 {
@@ -15,6 +17,7 @@ struct EditorContext
     SampleStore& samples;
     FmPatchStore& patches;
     ModShapeStore& shapes;
+    SharedStore<SeqPattern>& sequences;
     std::function<void (int oscillator)> editTable;   // opens the wavetable editor for the current layer
     std::function<void (int oscillator)> editSamples; // opens the granular page
     std::function<void (int oscillator)> editResonator;

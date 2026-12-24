@@ -53,6 +53,7 @@ void Voice::start (const Note& n, juce::uint32 newOrder) noexcept
     current = n;
     pending = { true, false };
     order = newOrder;
+    keeps = false;
     held = true;
     sustained = false;
 }
@@ -170,7 +171,10 @@ void Voice::begin (const VoiceBlock& b) noexcept
 Frame Voice::evaluate (const Frame& layerFrame, const LayerContext& layer, const VoiceBlock& b, bool atEnd, float seconds) noexcept
 {
     const auto& v = *layer.values;
-    const auto& ch = b.channels[sounding.channel - 1];
+    const auto& ch = keeps ? kept : b.channels[sounding.channel - 1];
+    const int masterChannel = b.zones->masterOf (sounding.channel);
+    const bool member = masterChannel != 0; // an MPE note has a channel to itself, and one that it shares
+    const auto& all = b.channels[(member ? masterChannel : sounding.channel) - 1];
 
     mod::Sources s;
     s[mod::none] = 0.0f;
@@ -193,9 +197,15 @@ Frame Voice::evaluate (const Frame& layerFrame, const LayerContext& layer, const
     }
     s[mod::velocity] = sounding.velocity;
     s[mod::key] = static_cast<float> (sounding.key - 60) / 60.0f;
-    s[mod::modWheel] = atEnd ? ch.wheelEnd : ch.wheelStart;
-    s[mod::aftertouch] = juce::jmax (atEnd ? ch.pressureEnd : ch.pressureStart, polyPressure);
-    s[mod::pitchBend] = atEnd ? ch.bendEnd : ch.bendStart;
+    const float bend = atEnd ? ch.bendEnd : ch.bendStart, pressure = atEnd ? ch.pressureEnd : ch.pressureStart;
+    s[mod::modWheel] = juce::jmax (atEnd ? ch.wheelEnd : ch.wheelStart, atEnd ? all.wheelEnd : all.wheelStart);
+    s[mod::aftertouch] = juce::jmax (pressure, atEnd ? all.pressureEnd : all.pressureStart, polyPressure);
+    s[mod::pitchBend] = atEnd ? all.bendEnd : all.bendStart;
+    s[mod::mpePressure] = juce::jmax (member ? pressure : 0.0f, polyPressure);
+    s[mod::mpeSlide] = atEnd ? ch.slideEnd : ch.slideStart;
+    s[mod::mpePitch] = member ? bend : 0.0f;
+    s[mod::expression] = juce::jmin (atEnd ? ch.expressionEnd : ch.expressionStart, atEnd ? all.expressionEnd : all.expressionStart);
+    for (int i = 0; i < kNumLanes; ++i) s[(size_t) (mod::lane1 + i)] = atEnd ? layer.laneEnd[i] : layer.laneStart[i];
     s[mod::random] = randomValue;
     s[mod::follower] = follow;
 
@@ -203,7 +213,8 @@ Frame Voice::evaluate (const Frame& layerFrame, const LayerContext& layer, const
     mod::apply (v, layer.slots, s, slotLag, seconds, f);
     for (int k = 0; k < kNumFilters; ++k) // up to eight octaves
         f[(size_t) fr::filter (k, fr::cutoff)] += 8.0f * f[(size_t) fr::filter (k, fr::envAmount)] * s[(size_t) mod::kEnvelopeSource[asInt (v.filter[k][flt::envSource])]];
-    const float played = static_cast<float> (sounding.key - 69) + s[mod::pitchBend] * b.bendRange;
+    float played = static_cast<float> (sounding.key - 69) + sounding.fine + s[mod::pitchBend] * b.bendRange + s[mod::mpePitch] * b.mpeBendRange;
+    if (age < sounding.glideSeconds) played += sounding.glideFrom * (1.0f - age / sounding.glideSeconds);
     for (int o = 0; o < kNumOscs; ++o) f[(size_t) fr::oscItem (o, fr::pitch)] += played;
     return f;
 }

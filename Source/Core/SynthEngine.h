@@ -3,11 +3,14 @@
 #include "VoiceManager.h"
 #include "../Engines/Wavetable/WavetableStore.h"
 #include "../SampleManager/SampleStore.h"
+#include "../Sequencer/LayerSequencer.h"
+#include "../Utilities/AudioToGui.h"
+#include "../Utilities/SharedStore.h"
 
 namespace penta
 {
 /** The complete sound generator, independent of the plugin wrapper and the GUI. */
-class SynthEngine
+class SynthEngine final : private NoteSink
 {
 public:
     void prepare (double sampleRate);
@@ -23,12 +26,18 @@ public:
     /** Copies the FM patches if they have changed. */
     void updatePatches (const FmPatchStore&) noexcept;
     void updateShapes (const ModShapeStore&) noexcept;
+    void updateSequences (const SharedStore<SeqPattern>&) noexcept;
     /** beat: position in the song in quarter notes, used while it plays. */
+    /** Call last, after all new values for this block have been set. */
     void setTransport (double bpm, double beat, bool playing) noexcept;
 
     void handleMidi (const juce::MidiMessage&) noexcept;
     /** Sent to every layer whose key, velocity and channel limits accept it. */
     void noteOn (int key, int channel, float velocity, bool ignoreLayerChannel = false) noexcept;
+    void noteOff (int key, int channel) noexcept;
+    /** Notes played by hand are reported here while the user records a pattern. */
+    void setRecorder (PlayedNotes* r) noexcept { recorder = r; }
+    int getSequencerStep (int layer) const noexcept { return sequencers[layer].getStep(); }
     /** Overwrites the output. Any length is accepted; it is split into chunks internally. */
     void render (float* left, float* right, int numSamples) noexcept;
 
@@ -36,13 +45,20 @@ public:
 
 private:
     Frame targetFor (int layer) const noexcept;
+    void setPedal (int channel, bool down) noexcept;
+    void startNote (const GeneratedNote&) noexcept override;
+    void stopNote (std::uint32_t id) noexcept override { voices.stopGenerated (id); }
+
+    LayerSequencer sequencers[kNumLayers];
+    SeqPattern patterns[kNumLayers];
+    PlayedNotes* recorder = nullptr;
 
     double sampleRate = 44100.0;
     ParameterValues params {};
     LayerContext layers[kNumLayers];
     FmPatch patches[kNumLayers][kNumOscs];
     ModShapes shapes[kNumLayers];
-    int patchRevision = -1, shapeRevision = -1;
+    int patchRevision = -1, shapeRevision = -1, sequenceRevision = -1;
     double tempo = 120.0, songBeat = 0.0;
     bool songPlaying = false;
     float volume = 0.0f, bypassGain = 1.0f;

@@ -625,7 +625,7 @@ void testWavetablePage()
 {
     section ("Wavetable editor");
     Rig r; std::unique_ptr<AudioProcessorEditor> e (r.p.createEditor()); e->addToDesktop (0); e->setVisible (true);
-    penta::EditorContext context { r.p.wavetables, r.p.undo, r.p.toGui, r.p.samples, r.p.patches, r.p.shapes, {}, {}, {}, {}, {} }; penta::WavetablePage page (r.p.state, 0, context); e->addAndMakeVisible (page); page.setBounds (0, 0, 1464, 762);
+    penta::EditorContext context { r.p.wavetables, r.p.undo, r.p.toGui, r.p.samples, r.p.patches, r.p.shapes, r.p.sequences, {}, {}, {}, {}, {} }; penta::WavetablePage page (r.p.state, 0, context); e->addAndMakeVisible (page); page.setBounds (0, 0, 1464, 762);
     const auto table = [&] { return r.p.wavetables.get (0, 0); }; const auto before = table();
     std::function<Component* (Component&, bool)> find = [&] (Component& c, bool wave) -> Component* { if (wave ? dynamic_cast<penta::WaveCanvas*> (&c) != nullptr : dynamic_cast<penta::HarmonicCanvas*> (&c) != nullptr) return &c; for (auto* k : c.getChildren()) if (auto* f = find (*k, wave)) return f; return nullptr; };
     const auto drag = [&] (Component& c, Point<float> a, Point<float> b)
@@ -758,7 +758,7 @@ void testGranularPage (const File& shots)
     section ("Granular page");
     ScratchFolder scratch; Rig r; std::unique_ptr<AudioProcessorEditor> e (r.p.createEditor()); e->addToDesktop (0); e->setVisible (true);
     r.set (ids::osc (0, 0, penta::osc::engine), 2); r.set (ids::osc (0, 0, penta::osc::grPosition), 0.4f); r.set (ids::osc (0, 0, penta::osc::grPosRandom), 0.2f);
-    penta::EditorContext context { r.p.wavetables, r.p.undo, r.p.toGui, r.p.samples, r.p.patches, r.p.shapes, {}, {}, {}, {}, {} }; penta::GranularPage page (r.p.state, 0, context); e->addAndMakeVisible (page); page.setBounds (0, 0, 1464, 762);
+    penta::EditorContext context { r.p.wavetables, r.p.undo, r.p.toGui, r.p.samples, r.p.patches, r.p.shapes, r.p.sequences, {}, {}, {}, {}, {} }; penta::GranularPage page (r.p.state, 0, context); e->addAndMakeVisible (page); page.setBounds (0, 0, 1464, 762);
     const auto map = [&] { return r.p.samples.get (0, 0); };
     const auto one = writeTone (scratch.dir, "Low glide.wav", 110, 2.0, 44100, true, 1.0), two = writeTone (scratch.dir, "High.wav", 440, 0.5);
     page.addFiles ({ one }, true); check (map() != nullptr && map()->zones.size() == 1, "loading a file: " + page.getStatus());

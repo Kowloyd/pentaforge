@@ -4,6 +4,7 @@
 #include "../Engines/Wavetable/WavetableStore.h"
 #include "../Envelopes/ModShapes.h"
 #include "../SampleManager/SampleStore.h"
+#include "../Utilities/SharedStore.h"
 
 namespace penta
 {
@@ -61,7 +62,25 @@ public:
         history.perform (new ShapeChange (store, layer, oldShapes, newShapes));
     }
 
+    /** For anything kept in a SharedStore. */
+    template <typename T> void changeShared (SharedStore<T>& store, int layer, const T& from, const T& to, const juce::String& name)
+    {
+        if (from == to) return;
+        history.beginNewTransaction (name);
+        history.perform (new SharedChange<T> (store, layer, from, to));
+    }
+
 private:
+    template <typename T> struct SharedChange final : juce::UndoableAction
+    {
+        SharedChange (SharedStore<T>& s, int l, const T& a, const T& b) : store (s), layer (l), from (a), to (b) {}
+        bool perform() override { store.set (layer, to); return true; }
+        bool undo() override    { store.set (layer, from); return true; }
+        SharedStore<T>& store;
+        int layer;
+        T from, to;
+    };
+
     struct ShapeChange final : juce::UndoableAction
     {
         ShapeChange (ModShapeStore& s, int l, const ModShapes& a, const ModShapes& b) : store (s), layer (l), from (a), to (b) {}

@@ -63,6 +63,10 @@ target_sources(PentaforgeShared INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Displays.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/KeyboardView.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Filters/Filter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Sequencer/SeqPattern.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Sequencer/LayerSequencer.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/StepEditor.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/SequencerPage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Envelopes/ModShapes.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/NumberField.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/MatrixControls.cpp

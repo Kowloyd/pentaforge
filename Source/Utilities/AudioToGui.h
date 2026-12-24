@@ -6,6 +6,32 @@
 
 namespace penta
 {
+/** Notes on their way from the audio thread to a pattern that is being recorded. */
+class PlayedNotes
+{
+public:
+    struct Event { int layer; int key; float velocity; int step; }; // step: where the sequencer was, or -1
+    std::atomic<bool> recording { false };
+
+    void push (Event e) noexcept
+    {
+        if (! recording.load (std::memory_order_relaxed)) return;
+        const auto scoped = fifo.write (1);
+        if (scoped.blockSize1 > 0) events[static_cast<size_t> (scoped.startIndex1)] = e;
+    }
+    bool pop (Event& e) noexcept
+    {
+        const auto scoped = fifo.read (1);
+        if (scoped.blockSize1 == 0) return false;
+        e = events[static_cast<size_t> (scoped.startIndex1)];
+        return true;
+    }
+
+private:
+    std::array<Event, 128> events {};
+    juce::AbstractFifo fifo { 128 };
+};
+
 /** Lock-free, allocation-free link between the audio thread and the editor. */
 class AudioToGui
 {
@@ -40,6 +66,8 @@ public:
     std::atomic<float> cpuLoad { 0.0f };          // 1 = the whole block time
     std::atomic<int> activeVoices { 0 };
     std::atomic<float> lfo[kNumLayers][kNumLfos] {};
+    std::atomic<int> sequencerStep[kNumLayers] { { -1 }, { -1 } };
+    PlayedNotes played;
     std::array<std::atomic<bool>, 128> heldNotes {};
 
 private:

@@ -37,6 +37,15 @@ constexpr const char* names[count] { "shape", "rate", "retrigger", "sync", "phas
 namespace slot { enum { source, destination, amount, polarity, curve, lag, on, count };
 constexpr const char* names[count] { "source", "dest", "amount", "polarity", "curve", "lag", "on" }; }
 
+namespace arp { enum { on, mode, rate, octaves, gate, swing, latch, velocity, length, count };
+constexpr const char* names[count] { "on", "mode", "rate", "octaves", "gate", "swing", "latch", "velocity", "length" }; }
+
+namespace seq { enum { mode, start, rate, length, direction, swing, count };
+constexpr const char* names[count] { "mode", "start", "rate", "length", "direction", "swing" }; }
+
+namespace clk { enum { source, tempo, count }; // of the arpeggiator and the sequencer
+constexpr const char* names[count] { "source", "tempo" }; }
+
 namespace layer
 {
 enum { volume, pan, transpose, octave, detune, keyLow, keyHigh, velocityLow, velocityHigh, channel, count };
@@ -44,8 +53,8 @@ constexpr const char* names[count] { "volume", "pan", "transpose", "octave", "de
 }
 namespace global
 {
-enum { volume, tuning, bendRange, polyphony, bypass, mode, voicesA, balance, count };
-constexpr const char* names[count] { "volume", "tuning", "bend_range", "polyphony", "bypass", "layer_mode", "voices_a", "layer_balance" };
+enum { volume, tuning, bendRange, polyphony, bypass, mode, voicesA, balance, mpe, mpeLower, mpeUpper, mpeBend, count };
+constexpr const char* names[count] { "volume", "tuning", "bend_range", "polyphony", "bypass", "layer_mode", "voices_a", "layer_balance", "mpe_mode", "mpe_lower", "mpe_upper", "mpe_bend" };
 }
 
 /** One layer's parameters in their real units. Choices are stored as their index. */
@@ -57,6 +66,7 @@ struct LayerValues
     float env[kNumEnvelopes][env::count];
     float lfo[kNumLfos][lfo::count];
     float mod[kNumModSlots][slot::count];
+    float arp[arp::count], seq[seq::count], clock[clk::count];
     float layer[layer::count];
 };
 

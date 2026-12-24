@@ -6,6 +6,7 @@
 #include "../Envelopes/Envelope.h"
 #include "../Filters/Filter.h"
 #include "../Modulation/ModMatrix.h"
+#include "../Mpe/MpeZones.h"
 #include "../Utilities/Decimator.h"
 
 namespace penta
@@ -24,6 +25,7 @@ struct LayerContext
     const SampleMap* const* samples = nullptr;            // the same for the Granular engine
     const SampleMap* const* previousSamples = nullptr;
     const FmPatch* patches = nullptr;                     // one per oscillator, for the FM Matrix engine
+    float laneStart[kNumLanes] {}, laneEnd[kNumLanes] {}; // of the layer's sequencer
 };
 
 struct ChannelState
@@ -31,7 +33,21 @@ struct ChannelState
     float bend = 0.0f, wheel = 0.0f, pressure = 0.0f;                         // as received
     float bendStart = 0.0f, bendEnd = 0.0f, wheelStart = 0.0f, wheelEnd = 0.0f; // smoothed, both ends of the chunk
     float pressureStart = 0.0f, pressureEnd = 0.0f;
+    float slide = 0.0f, slideStart = 0.0f, slideEnd = 0.0f;                    // CC 74, -1..1
+    float expression = 1.0f, expressionStart = 1.0f, expressionEnd = 1.0f;     // CC 11
     bool sustain = false;
+
+    /** Jumps to the newest values, for a note that begins with them. */
+    void settle() noexcept
+    {
+        bendStart = bendEnd = bend;
+        wheelStart = wheelEnd = wheel;
+        pressureStart = pressureEnd = pressure;
+        slideStart = slideEnd = slide;
+        expressionStart = expressionEnd = expression;
+    }
+    /** Stays where it is now. */
+    void hold() noexcept { bendStart = bendEnd; wheelStart = wheelEnd; pressureStart = pressureEnd; slideStart = slideEnd; expressionStart = expressionEnd; }
 };
 
 struct VoiceBlock
@@ -39,6 +55,8 @@ struct VoiceBlock
     const LayerContext* layers;
     const ChannelState* channels;
     float tuning, bendRange;
+    const MpeZones* zones;
+    float mpeBendRange;
     int unisonBudget;    // what the other voices leave over
     float* left;
     float* right;
@@ -55,12 +73,21 @@ public:
     void prepare (double sampleRate);
     void reset() noexcept;
 
-    struct Note { int layer = 0, key = 60, channel = 1; float velocity = 0.0f; };
+    struct Note
+    {
+        int layer = 0, key = 60, channel = 1;
+        float velocity = 0.0f;
+        std::uint32_t id = 0;                        // not 0: made by the arpeggiator or sequencer, which will end it
+        float fine = 0.0f;                           // semitones
+        float glideFrom = 0.0f, glideSeconds = 0.0f; // begins this many semitones away
+    };
 
     /** Starts now if free; otherwise fades the old note out first (about 3 ms). */
     void start (const Note&, juce::uint32 order) noexcept;
     void noteOff() noexcept;
     void setPressure (float p) noexcept { polyPressure = p; }
+    /** MPE: the key is up, and its channel may soon speak for another note. */
+    void keepExpression (const ChannelState& c) noexcept { kept = c; kept.hold(); keeps = true; }
     void render (const VoiceBlock&) noexcept; // adds to the output
 
     bool isActive() const noexcept     { return amp.isActive() || pending.waiting; }
@@ -108,6 +135,8 @@ private:
     Note current;        // the note this voice belongs to
     Note sounding;       // differs from current only while a stolen note fades out
     Pending pending;
+    ChannelState kept;   // see keepExpression()
+    bool keeps = false;
     Structure active;    // in use now
     Structure requested; // last seen in the parameters
     int granted[kNumOscs] { 1, 1, 1 }, load = 0;

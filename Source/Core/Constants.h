@@ -10,6 +10,8 @@ constexpr int kNumModSlots = 40;
 constexpr int kNumFilters = 3;
 constexpr int kNumEnvelopes = 6;      // the first shapes the volume
 constexpr int kNumLfos = 6;
+constexpr int kNumSteps = 32;         // of a sequence
+constexpr int kNumLanes = 4;          // of automation in a sequence
 constexpr int kMaxUnison = 8;
 constexpr int kChunkSize = 32;        // longest stretch rendered between control updates
 constexpr int kMaxOversampling = 4;
@@ -41,6 +43,14 @@ enum class FmLink { pm, fm, am, ring };
 enum class LfoShape { sine, triangle, saw, square, sampleHold, reverseSaw, random, smoothRandom, drawn };
 enum class FilterModel { lowPass12, lowPass24, highPass12, bandPass12, lowPass36, highPass24, notch, comb, formant, ladder, stateVariable, sem, diode, off };
 enum class FilterRouting { serial, parallel, split, join }; // split: 1 > (2 + 3), join: (1 + 2) > 3
+/** Step lengths of arpeggiator and sequencer in quarter notes. */
+constexpr int kNumStepLengths = 12;
+constexpr double kStepBeats[kNumStepLengths] { 4, 2, 1, 2.0 / 3, 0.75, 0.5, 1.0 / 3, 0.375, 0.25, 1.0 / 6, 0.125, 1.0 / 12 };
+enum class ArpMode { up, down, upDown, random, asPlayed, chord };
+enum class ArpVelocity { played, accent2, accent3, accent4, rise, fall, random };
+enum class Latch { off, hold, latch };
+enum class SeqMode { off, lanes, notes };
+enum class SeqDirection { forward, backward, pingPong, random };
 enum class Polarity { source, unipolar, bipolar };
 
 /** Lengths of a synchronised LFO cycle in quarter notes; the first entry means "not synchronised". */

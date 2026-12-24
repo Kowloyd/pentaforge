@@ -7,12 +7,14 @@ void SynthEngine::prepare (double rate)
     sampleRate = rate;
     voices.prepare (rate);
     for (int l = 0; l < kNumLayers; ++l) { layers[l].values = &params.layers[l]; layers[l].patches = patches[l]; layers[l].shapes = &shapes[l]; }
+    for (int l = 0; l < kNumLayers; ++l) sequencers[l].prepare (rate, l, *this);
     reset();
 }
 
 void SynthEngine::reset() noexcept
 {
     voices.reset();
+    for (auto& s : sequencers) s.reset();
     for (auto& l : layers) for (int i = 0; i < kNumLfos; ++i) l.lfoStart[i] = l.lfoEnd[i] = 0.0;
     snap = true;
 }
@@ -20,6 +22,8 @@ void SynthEngine::reset() noexcept
 void SynthEngine::valuesChanged() noexcept
 {
     for (int l = 0; l < kNumLayers; ++l) layers[l].slots.find (params.layers[l]);
+    voices.setMpe (static_cast<MpeMode> (juce::roundToInt (params.global[global::mpe])), juce::roundToInt (params.global[global::mpeLower]),
+                   juce::roundToInt (params.global[global::mpeUpper]), params.global[global::mpeBend]);
     const int total = juce::roundToInt (params.global[global::polyphony]);
     if (! params.dual()) { voices.setVoices (total, 0); return; }
     const int all = juce::jmax (2, total); // both layers need at least one voice
@@ -60,6 +64,26 @@ void SynthEngine::setTransport (double bpm, double beat, bool playing) noexcept
     songBeat = beat;
     songPlaying = playing;
     voices.setTempo (tempo);
+    for (int l = 0; l < kNumLayers; ++l) sequencers[l].beginBlock (params.layers[l], patterns[l], tempo, beat, playing, l == 0 || params.dual());
+}
+
+void SynthEngine::updateSequences (const SharedStore<SeqPattern>& store) noexcept
+{
+    const int revision = store.getRevision();
+    if (revision == sequenceRevision) return;
+    sequenceRevision = revision;
+    for (int l = 0; l < kNumLayers; ++l) store.read (l, patterns[l]);
+}
+
+void SynthEngine::startNote (const GeneratedNote& n) noexcept
+{
+    voices.noteOn ({ n.layer, n.key, n.channel, n.velocity, n.id, n.fine, n.glideFrom, n.glideSeconds });
+}
+
+void SynthEngine::noteOff (int key, int channel) noexcept
+{
+    voices.noteOff (key, channel);
+    for (auto& s : sequencers) s.keyUp (key, channel);
 }
 
 void SynthEngine::noteOn (int key, int channel, float velocity, bool ignoreLayerChannel) noexcept
@@ -73,9 +97,13 @@ void SynthEngine::noteOn (int key, int channel, float velocity, bool ignoreLayer
             return v >= juce::roundToInt (juce::jmin (p[low], p[high])) && v <= juce::roundToInt (juce::jmax (p[low], p[high]));
         };
         const int wantedChannel = juce::roundToInt (p[layer::channel]);
-        if ((ignoreLayerChannel || wantedChannel == 0 || wantedChannel == channel)
+        if ((ignoreLayerChannel || wantedChannel == 0 || voices.getZones().reaches (wantedChannel, channel))
             && inside (key, layer::keyLow, layer::keyHigh) && inside (strength, layer::velocityLow, layer::velocityHigh))
-            voices.noteOn (l, key, channel, velocity);
+        {
+            if (recorder != nullptr) recorder->push ({ l, key, velocity, sequencers[l].getStep() });
+            if (! sequencers[l].takesNotes()) voices.noteOn ({ l, key, channel, velocity });
+            sequencers[l].keyDown (key, channel, velocity); // the automation lanes follow the keys as well
+        }
     }
 }
 
@@ -84,23 +112,38 @@ void SynthEngine::handleMidi (const juce::MidiMessage& m) noexcept
     const int ch = m.getChannel();
     if (ch == 0) return;
     if (m.isNoteOn())                noteOn (m.getNoteNumber(), ch, m.getFloatVelocity());
-    else if (m.isNoteOff())          voices.noteOff (m.getNoteNumber(), ch);
+    else if (m.isNoteOff())          noteOff (m.getNoteNumber(), ch);
     else if (m.isPitchWheel())       voices.channel (ch).bend = static_cast<float> (m.getPitchWheelValue() - 8192) / 8192.0f;
     else if (m.isChannelPressure())  voices.channel (ch).pressure = static_cast<float> (m.getChannelPressureValue()) / 127.0f;
     else if (m.isAftertouch())       voices.setPolyPressure (m.getNoteNumber(), ch, static_cast<float> (m.getAfterTouchValue()) / 127.0f);
-    else if (m.isAllNotesOff())      voices.releaseAll (ch);
-    else if (m.isAllSoundOff())      voices.silenceAll (ch);
+    else if (m.isAllNotesOff() || m.isAllSoundOff())
+    {
+        for (int c = 1; c <= kNumMidiChannels; ++c)
+            if (voices.getZones().reaches (ch, c)) for (auto& s : sequencers) s.releaseKeys (c);
+        if (m.isAllNotesOff()) voices.releaseAll (ch); else voices.silenceAll (ch);
+    }
     else if (m.isController())
     {
         const int value = m.getControllerValue();
         if (m.getControllerNumber() == 1)   voices.channel (ch).wheel = static_cast<float> (value) / 127.0f;
-        if (m.getControllerNumber() == 64)  voices.setSustain (ch, value >= 64);
+        if (m.getControllerNumber() == 11)  voices.channel (ch).expression = static_cast<float> (value) / 127.0f;
+        if (m.getControllerNumber() == 74)  voices.channel (ch).slide = juce::jlimit (-1.0f, 1.0f, static_cast<float> (value - 64) / 63.0f);
+        if (m.getControllerNumber() == 64)  setPedal (ch, value >= 64);
         if (m.getControllerNumber() == 121)
         {
-            voices.setSustain (ch, false);
-            voices.channel (ch).bend = voices.channel (ch).wheel = voices.channel (ch).pressure = 0.0f;
+            setPedal (ch, false);
+            auto& c = voices.channel (ch);
+            c.bend = c.wheel = c.pressure = c.slide = 0.0f;
+            c.expression = 1.0f;
         }
     }
+}
+
+void SynthEngine::setPedal (int channel, bool down) noexcept
+{
+    voices.setSustain (channel, down);
+    for (int c = 1; c <= kNumMidiChannels; ++c)
+        if (voices.getZones().reaches (channel, c)) for (auto& s : sequencers) s.pedal (c, down);
 }
 
 Frame SynthEngine::targetFor (int l) const noexcept
@@ -165,7 +208,8 @@ void SynthEngine::render (float* left, float* right, int numSamples) noexcept
 
     for (int pos = 0; pos < numSamples;)
     {
-        const int n = juce::jmin (kChunkSize, numSamples - pos);
+        int n = juce::jmin (kChunkSize, numSamples - pos);
+        for (auto& s : sequencers) { s.fire(); n = s.samplesToNext (n); } // the next note begins exactly on its sample
         const auto a = static_cast<float> (1.0 - std::exp (-n / (0.005 * sampleRate))); // 5 ms smoothing
         const auto glide = [a] (float& now, float to) { now += a * (to - now); if (std::abs (to - now) < 1.0e-6f) now = to; };
 
@@ -173,6 +217,9 @@ void SynthEngine::render (float* left, float* right, int numSamples) noexcept
         {
             auto& c = layers[l];
             c.start = c.end;
+            for (int i = 0; i < kNumLanes; ++i) c.laneStart[i] = sequencers[l].getLane (i);
+            sequencers[l].advance (n);
+            for (int i = 0; i < kNumLanes; ++i) c.laneEnd[i] = sequencers[l].getLane (i);
             for (size_t i = 0; i < c.end.size(); ++i) glide (c.end[i], targets[l][i]);
             for (int i = 0; i < kNumLfos; ++i)
             {

@@ -122,7 +122,8 @@ void clampFrame (Frame& f) noexcept
 const juce::StringArray& sourceNames()
 {
     static const juce::StringArray names { "None", "Envelope 2", "LFO 1", "Velocity", "Key", "Mod wheel", "Aftertouch", "Pitch bend", "Random per note",
-                                           "Envelope 1", "Envelope 3", "Envelope 4", "Envelope 5", "Envelope 6", "LFO 2", "LFO 3", "LFO 4", "LFO 5", "LFO 6", "Audio level" };
+                                           "Envelope 1", "Envelope 3", "Envelope 4", "Envelope 5", "Envelope 6", "LFO 2", "LFO 3", "LFO 4", "LFO 5", "LFO 6", "Audio level",
+                                           "MPE pressure", "MPE slide", "MPE pitch", "Expression", "Sequencer 1", "Sequencer 2", "Sequencer 3", "Sequencer 4" };
     jassert (names.size() == sourceCount);
     return names;
 }
@@ -134,7 +135,7 @@ bool isDrive (int d, int f) noexcept { return table().items[static_cast<size_t> 
 String sourceGroup (int i)
 {
     const auto& n = sourceNames()[i];
-    return n.startsWith ("Envelope") ? "Envelopes" : n.startsWith ("LFO") ? "LFOs" : String();
+    return n.startsWith ("Envelope") ? "Envelopes" : n.startsWith ("LFO") ? "LFOs" : n.startsWith ("MPE") ? "MPE" : n.startsWith ("Sequencer") ? "Sequencer lanes" : String();
 }
 String destinationGroup (int i)
 {
