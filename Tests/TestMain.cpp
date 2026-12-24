@@ -79,7 +79,10 @@ struct Rig
         }
         return all;
     }
-    PentaforgeProcessor p;
+private:
+    std::unique_ptr<PentaforgeProcessor> owner { std::make_unique<PentaforgeProcessor>() }; // too large for the 1 MB stack on Windows
+public:
+    PentaforgeProcessor& p { *owner };
     double rate;
     int block;
 };
@@ -1147,6 +1150,7 @@ int main (int argc, char** argv)
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "pages") { const File f (File::getCurrentWorkingDirectory().getChildFile (argc > 1 ? argv[1] : ".")); testEditor (f); testGranularPage (f); return failures; } // quick pictures
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "modulation") { testModulation(); testFilters(); testModulators(); testStructure(); testSpeed(); return failures; }
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "speed") { testSpeed(); return failures; }
+    if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "state") { testState(); return failures; }
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "parameters") { testParameters(); return failures; }
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "fm") { testModulation(); testFmMatrix(); testSpeed(); return failures; }
     testTuning(); testAliasing(); testNonlinearAliasing(); testBlockSizes(); testBlockSizesRich(); testNotes(); testLayers(); testModulation(); testClicks(); testStructure(); testPhase1(); testPhase2(); testWavetableSound(); testTableExchange(); testWavetableTools(); testWavetablePage(); testWavetableState(); testGranularSound(); testSampleLibrary(); testResonator(); testFmMatrix(); testFilters(); testModulators(); testGranularPage (argc > 1 ? File::getCurrentWorkingDirectory().getChildFile (argv[1]) : File()); testStability(); testRealtime();
