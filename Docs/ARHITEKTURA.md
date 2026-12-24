@@ -1,0 +1,68 @@
+# Plan arhitekture
+
+## Imena
+
+| Izvorni dokument | Ovdje |
+|---|---|
+| Iridium X | Pentaforge |
+| Kernels | FM Matrix |
+| Particle | Granular |
+
+## Tok signala
+
+    MIDI -> SynthEngine (split, kanal) -> VoiceManager -> 16 x Voice -> volume -> izlaz
+
+    Voice: osc 1, 2, 3 sa vezama -> decimacija -> filter ili direktno -> amp envelope -> volume i pan sloja
+
+- Sve što se glatko mijenja nalazi se u jednom nizu (`Frame`). Sloj ga izglađuje, a glas dodaje svoju modulaciju.
+  Novo odredište modulacije je zato samo još jedna pozicija u nizu.
+- Ono što ne može da klizi (vrsta filtera, veza, shaper, broj unison kopija) mijenja se iza kratkog utišavanja glasa.
+- FM, PM, ring, sync, cross i shaper rade na 4x frekvenciji do 60 kHz, na 2x do 120 kHz, a iznad toga bez povećanja.
+- `OscillatorEngine` je interfejs za sve engine-e: `prepare`, `noteOn`, `render`. Novi engine se dodaje
+  novom klasom, jednom linijom u `EngineFactory.cpp` i svojom strukturom parametara. `Voice` se ne mijenja.
+- Zvuk se računa u dijelovima do 32 uzorka. MIDI događaj počinje na tačnom uzorku.
+- Parametri se čitaju jednom po bloku, a zatim izglađuju (5 ms).
+- Audio nit ne alocira memoriju, ne zaključava i ne čita fajlove. Sa interfejsom razmjenjuje podatke
+  preko atomika i lock-free reda (`Utilities/AudioToGui.h`).
+
+## Pravila koja važe za sve faze
+
+1. **ID parametra je trajan.** Oblik je `a_osc1_wave`: layer, modul, ime. Kasniji parametri dobijaju veći `kVersionHint`.
+2. **U DAW ide samo ono što se svira.** Količina modulacije može da se automatizuje. Izvor i odredište slota
+   čuvaju se u projektu, ali su označeni kao neautomatizabilni. Isto će važiti za korake sekvencera.
+3. **Kontrola postoji tek kad radi.** Test provjerava da svaki parametar ima kontrolu i da mijenja zvuk.
+4. **MPE i Dual režim (prijedlog):** kad je MPE uključen, Layer A koristi donju, a Layer B gornju zonu,
+   ili oba dijele jednu. Zasebni MIDI kanali po sloju rade samo kad je MPE isključen.
+
+## Procesor
+
+Najveći rizik je broj izvora: 16 glasova x 3 oscilatora = 48, a kod FM Matrix engine-a 288 operatora.
+
+- Unison ima zajedničku gornju granicu za cijeli instrument (`kUnisonBudget`). Kad je dostignuta, nove note
+  dobijaju manje kopija; note koje već zvuče se ne mijenjaju.
+- Granular dobija zajednički fond zrna fiksne veličine.
+- Resonator ograničava broj modova prema visini tona i opterećenju.
+- Oversampling se koristi samo tamo gdje nastaju novi harmonici: sync, FM, wavefolding, zasićenje.
+- Test performansi se izvršava u svakoj fazi.
+
+## Faze
+
+| Faza | Sadržaj | Izmjena u odnosu na dokument |
+|---|---|---|
+| 1 | Osnova, parametri, GUI okvir, svirljiv glas | **Urađeno.** Uključeni su i osnovni filter i envelope |
+| 2 | Layer A/B, tri oscilatora, routing, cijeli Virtual Analog, osnova modulacije | **Urađeno.** Modulacija pomjerena iz faze 7 |
+| 3 | Wavetable i editor | Stranica se pravi uz engine |
+| 4 | Granular i uvoz sampleova | isto |
+| 5 | Resonator | isto |
+| 6 | FM Matrix | isto |
+| 7 | Svi modeli filtera, 6 envelopa i 6 LFO-a po sloju, cijela matrica | Proširuje osnovu iz faze 2 |
+| 8 | MPE, arpeggiator, sekvencer | |
+| 9 | Efekti, randomize, preseti | |
+| 10 | Optimizacija, završni testovi, sve platforme | GUI je već urađen po fazama |
+
+## Poznata ograničenja faze 2
+
+- Hard sync ima najviše neželjenih komponenti, do oko -67 dB na visokim notama (ostalo je ispod -70 dB).
+- Kod cross modulacije povratni signal kasni četiri interna uzorka (oko 0,02 ms).
+- „Independent Output“ za sada znači izlaz mimo filtera. Zasebni izlazi prema DAW-u dolaze kasnije.
+- Nema limitera: glasni akordi preko 0 dB klipuju u standalone verziji (u DAW-u ostaje prostor).

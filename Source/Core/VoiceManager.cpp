@@ -1,0 +1,125 @@
+#include "VoiceManager.h"
+
+namespace penta
+{
+void VoiceManager::prepare (double rate)
+{
+    sampleRate = rate;
+    for (auto& v : voices) v.prepare (rate);
+    reset();
+}
+
+void VoiceManager::reset() noexcept
+{
+    for (auto& v : voices) v.reset();
+    channels = {};
+    counter = 0;
+}
+
+void VoiceManager::setVoices (int a, int b) noexcept
+{
+    if (last[0] == a && last[1] == a + b) return;
+    first[0] = 0; last[0] = first[1] = a; last[1] = a + b;
+    for (int i = 0; i < kMaxVoices; ++i) // notes that lost their place ring out
+    {
+        auto& v = voices[(size_t) i];
+        const int l = v.getNote().layer;
+        if (v.isHeld() && (i < first[l] || i >= last[l])) v.noteOff();
+    }
+}
+
+void VoiceManager::noteOn (int layer, int key, int ch, float velocity) noexcept
+{
+    if (first[layer] >= last[layer]) return;
+    for (auto& v : voices)
+        if (v.getNote().layer == layer && v.matches (key, ch) && ! v.isReleasing())
+            v.noteOff();
+
+    // Free voice, else the quietest one in release, else the oldest note.
+    Voice* chosen = nullptr;
+    Voice* quietest = nullptr;
+    Voice* oldest = nullptr;
+    for (int i = first[layer]; i < last[layer] && chosen == nullptr; ++i)
+    {
+        auto& v = voices[(size_t) i];
+        if (! v.isActive()) chosen = &v;
+        if (v.isReleasing() && (quietest == nullptr || v.getLevel() < quietest->getLevel())) quietest = &v;
+        if (oldest == nullptr || v.getOrder() < oldest->getOrder()) oldest = &v;
+    }
+    if (chosen == nullptr) chosen = quietest != nullptr ? quietest : oldest;
+    chosen->start ({ layer, key, juce::jlimit (1, kNumMidiChannels, ch), velocity }, ++counter);
+}
+
+void VoiceManager::noteOff (int key, int ch) noexcept
+{
+    for (auto& v : voices)
+        if (v.isHeld() && ! v.sustained && v.matches (key, ch))
+        {
+            if (channels[index (ch)].sustain) v.sustained = true;
+            else                              v.noteOff();
+        }
+}
+
+void VoiceManager::setSustain (int ch, bool down) noexcept
+{
+    channels[index (ch)].sustain = down;
+    if (! down)
+        for (auto& v : voices)
+            if (v.sustained && v.getNote().channel == ch)
+                v.noteOff();
+}
+
+void VoiceManager::setPolyPressure (int key, int ch, float p) noexcept
+{
+    for (auto& v : voices)
+        if (v.matches (key, ch)) v.setPressure (p);
+}
+
+void VoiceManager::releaseAll (int ch) noexcept
+{
+    for (auto& v : voices)
+        if (v.isHeld() && (ch == 0 || v.getNote().channel == ch)) v.noteOff();
+}
+
+void VoiceManager::silenceAll (int ch) noexcept
+{
+    for (auto& v : voices)
+        if (ch == 0 || v.getNote().channel == ch) v.reset();
+}
+
+void VoiceManager::render (const LayerContext* layers, float tuning, float bendRange, float* left, float* right, int n) noexcept
+{
+    const auto a = static_cast<float> (1.0 - std::exp (-n / (0.004 * sampleRate)));
+    const auto glide = [a] (float& from, float& to, float target) { from = to; to += a * (target - to); };
+    for (auto& c : channels)
+    {
+        glide (c.bendStart, c.bendEnd, c.bend);
+        glide (c.wheelStart, c.wheelEnd, c.wheel);
+        glide (c.pressureStart, c.pressureEnd, c.pressure);
+    }
+
+    int load = 0;
+    for (auto& v : voices) load += v.getUnisonLoad();
+    for (auto& v : voices)
+        if (v.isActive())
+        {
+            const int own = v.getUnisonLoad();
+            v.render ({ layers, channels.data(), tuning, bendRange, juce::jmax (0, kUnisonBudget - (load - own)), left, right, n });
+            load += v.getUnisonLoad() - own;
+        }
+}
+
+int VoiceManager::countActive() const noexcept
+{
+    int n = 0;
+    for (auto& v : voices) n += v.isActive() ? 1 : 0;
+    return n;
+}
+
+bool VoiceManager::isNoteHeld (int key) const noexcept
+{
+    for (auto& v : voices)
+        if (v.isHeld() && v.getNote().key == key) return true;
+    return false;
+}
+}

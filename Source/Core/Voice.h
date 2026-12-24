@@ -1,0 +1,109 @@
+#pragma once
+#include "Frame.h"
+#include "Parameters.h"
+#include "../Engines/OscillatorEngine.h"
+#include "../Envelopes/Envelope.h"
+#include "../Filters/StateVariableFilter.h"
+#include "../Modulation/ModMatrix.h"
+#include "../Utilities/Decimator.h"
+
+namespace penta
+{
+/** What a layer hands to its voices for one chunk. */
+struct LayerContext
+{
+    const LayerValues* values = nullptr;
+    Frame start {}, end {};
+    double lfoStart = 0.0, lfoEnd = 0.0; // free-running LFO, in cycles
+};
+
+struct ChannelState
+{
+    float bend = 0.0f, wheel = 0.0f, pressure = 0.0f;                         // as received
+    float bendStart = 0.0f, bendEnd = 0.0f, wheelStart = 0.0f, wheelEnd = 0.0f; // smoothed, both ends of the chunk
+    float pressureStart = 0.0f, pressureEnd = 0.0f;
+    bool sustain = false;
+};
+
+struct VoiceBlock
+{
+    const LayerContext* layers;
+    const ChannelState* channels;
+    float tuning, bendRange;
+    int unisonBudget;    // what the other voices leave over
+    float* left;
+    float* right;
+    int numSamples;
+};
+
+class Voice
+{
+public:
+    Voice();
+    void prepare (double sampleRate);
+    void reset() noexcept;
+
+    struct Note { int layer = 0, key = 60, channel = 1; float velocity = 0.0f; };
+
+    /** Starts now if free; otherwise fades the old note out first (about 3 ms). */
+    void start (const Note&, juce::uint32 order) noexcept;
+    void noteOff() noexcept;
+    void setPressure (float p) noexcept { polyPressure = p; }
+    void render (const VoiceBlock&) noexcept; // adds to the output
+
+    bool isActive() const noexcept     { return amp.isActive() || pending.waiting; }
+    bool isReleasing() const noexcept  { return ! pending.waiting && amp.isReleasing(); }
+    bool isHeld() const noexcept       { return isActive() && held; }
+    bool matches (int key, int channel) const noexcept { return isActive() && current.key == key && current.channel == channel; }
+    const Note& getNote() const noexcept { return current; }
+    float getLevel() const noexcept    { return amp.getLevel(); }
+    juce::uint32 getOrder() const noexcept { return order; }
+    int getUnisonLoad() const noexcept { return isActive() ? load : 0; }
+
+    bool sustained = false; // key is up but the pedal holds the note
+
+private:
+    struct Pending { bool waiting = false, released = false; };
+
+    /** Settings that cannot glide. A change is hidden behind a 2 ms dip. */
+    struct Structure
+    {
+        int filterMode = 0, oversampling = 1;
+        int linkMode[kNumLinks] {}, shaper[kNumOscs] {}, unison[kNumOscs] {}, output[kNumOscs] {};
+        bool operator== (const Structure&) const noexcept;
+    };
+
+    void begin (const VoiceBlock&) noexcept;
+    void adopt (const Structure&, int unisonBudget) noexcept;
+    Structure wanted (const LayerValues&) const noexcept;
+    Frame evaluate (const Frame& layerFrame, const LayerContext&, const VoiceBlock&, bool atEnd) noexcept;
+    void renderPart (const VoiceBlock&, int offset, int count, float fade0, float fade1) noexcept;
+    void renderOscillators (const VoiceBlock&, const LayerValues&, const Frame& a, const Frame& b, int count) noexcept;
+
+    std::array<std::unique_ptr<OscillatorEngine>, kNumOscs> engines;
+    StateVariableFilter filterLeft, filterRight;
+    Decimator busDecimators[4];
+    Envelope amp, modEnvelope;
+    Note current;        // the note this voice belongs to
+    Note sounding;       // differs from current only while a stolen note fades out
+    Pending pending;
+    Structure active;    // in use now
+    Structure requested; // last seen in the parameters
+    int granted[kNumOscs] { 1, 1, 1 }, load = 0;
+    Frame frame {};      // modulated values at the end of the last chunk
+    double sampleRate = 44100.0, lfoCycles = 0.0;
+    float fade = 1.0f, fadeStep = 0.0f, dip = 1.0f, dipStep = 0.0f;
+    float polyPressure = 0.0f, randomValue = 0.0f;
+    static constexpr int kCrossDelay = 4;
+    std::array<float, kCrossDelay> crossFeedback[kNumLinks] {};
+    int settling = 0;
+    juce::uint32 order = 0;
+    bool held = false;
+
+    // Scratch: [oscillator][sample], and the filter and direct buses
+    static constexpr int kMaxOver = kChunkSize * kMaxOversampling;
+    float oscL[kNumOscs][kMaxOver], oscR[kNumOscs][kMaxOver], syncs[kNumOscs][kMaxOver];
+    float busL[2][kMaxOver], busR[2][kMaxOver];
+    bool busUsed[2] {};
+};
+}

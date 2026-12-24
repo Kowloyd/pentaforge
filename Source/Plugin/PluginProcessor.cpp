@@ -1,0 +1,120 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+
+using namespace juce;
+
+PentaforgeProcessor::PentaforgeProcessor()
+    : AudioProcessor (BusesProperties().withOutput ("Output", AudioChannelSet::stereo(), true)),
+      state (*this, nullptr, "PentaforgeState", penta::ParameterManager::createLayout()),
+      undo (*this),
+      parameters (state)
+{
+}
+
+void PentaforgeProcessor::prepareToPlay (double sampleRate, int maximumBlockSize)
+{
+    synth.prepare (sampleRate);
+    monoScratch.assign (static_cast<size_t> (jmax (1, maximumBlockSize)), 0.0f);
+}
+
+void PentaforgeProcessor::reset() { synth.reset(); }
+
+bool PentaforgeProcessor::isBusesLayoutSupported (const BusesLayout& l) const
+{
+    const auto out = l.getMainOutputChannelSet();
+    return l.getMainInputChannelSet().isDisabled() && (out == AudioChannelSet::stereo() || out == AudioChannelSet::mono());
+}
+
+double PentaforgeProcessor::getTailLengthSeconds() const 
+{
+    penta::ParameterValues v;
+    parameters.read (v);
+    return jmax (v.layers[0].ampEnv[penta::env::release], v.dual() ? v.layers[1].ampEnv[penta::env::release] : 0.0f);
+}
+
+void PentaforgeProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
+{
+    const auto started = Time::getHighResolutionTicks();
+    const ScopedNoDenormals noDenormals;
+    parameters.read (synth.values());
+    synth.valuesChanged();
+    const int total = buffer.getNumSamples();
+
+    penta::NoteQueue::Event key;
+    while (screenKeys.pop (key))
+    {
+        if (key.velocity > 0.0f) synth.noteOn (key.note, 1, key.velocity, true);
+        else                     synth.voices.noteOff (key.note, 1);
+    }
+
+    if (total > 0 && buffer.getNumChannels() > 0)
+    {
+        const bool mono = buffer.getNumChannels() < 2;
+        const int limit = mono ? static_cast<int> (monoScratch.size()) : total;
+        auto* left = buffer.getWritePointer (0);
+        auto* right = mono ? nullptr : buffer.getWritePointer (1);
+
+        const auto renderTo = [&] (int from, int to)
+        {
+            while (from < to)
+            {
+                const int n = jmin (limit, to - from);
+                auto* r = mono ? monoScratch.data() : right + from;
+                synth.render (left + from, r, n);
+                if (mono)
+                    for (int i = 0; i < n; ++i) left[from + i] = 0.5f * (left[from + i] + r[i]);
+                from += n;
+            }
+        };
+
+        int pos = 0;
+        for (const auto meta : midi) // notes start on their exact sample
+        {
+            const int at = jlimit (pos, total, meta.samplePosition);
+            renderTo (pos, at);
+            pos = at;
+            if (meta.numBytes <= 3) // short messages never allocate; SysEx is ignored
+                synth.handleMidi (meta.getMessage());
+        }
+        renderTo (pos, total);
+        toGui.pushAudio (left, mono ? left : right, total);
+        for (int ch = 2; ch < buffer.getNumChannels(); ++ch) buffer.clear (ch, 0, total);
+    }
+    midi.clear();
+
+    toGui.activeVoices.store (synth.voices.countActive(), std::memory_order_relaxed);
+    for (int n = 0; n < 128; ++n)
+        toGui.heldNotes[static_cast<size_t> (n)].store (synth.voices.isNoteHeld (n), std::memory_order_relaxed);
+
+    if (total > 0 && getSampleRate() > 0.0)
+    {
+        const auto used = Time::highResolutionTicksToSeconds (Time::getHighResolutionTicks() - started);
+        const auto load = static_cast<float> (used * getSampleRate() / total);
+        const auto old = toGui.cpuLoad.load (std::memory_order_relaxed);
+        toGui.cpuLoad.store (old + 0.1f * (load - old), std::memory_order_relaxed);
+    }
+}
+
+void PentaforgeProcessor::getStateInformation (MemoryBlock& dest)
+{
+    auto tree = state.copyState();
+    tree.setProperty ("stateVersion", kStateVersion, nullptr);
+    tree.setProperty ("editorScale", editorScale.load(), nullptr);
+    if (const auto xml = tree.createXml()) copyXmlToBinary (*xml, dest);
+}
+
+void PentaforgeProcessor::setStateInformation (const void* data, int size)
+{
+    const auto xml = getXmlFromBinary (data, size);
+    if (xml == nullptr || ! xml->hasTagName (state.state.getType())) return; // damaged or foreign data: keep current sound
+
+    auto tree = ValueTree::fromXml (*xml);
+    editorScale = static_cast<float> (tree.getProperty ("editorScale", 0.0f));
+    // Upgrades from older stateVersion values belong here once the format changes.
+    state.replaceState (tree);
+    undo.clear();
+}
+
+AudioProcessorEditor* PentaforgeProcessor::createEditor() { return new PentaforgeEditor (*this); }
+
+AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new PentaforgeProcessor(); }

@@ -1,0 +1,142 @@
+#include "SynthEngine.h"
+
+namespace penta
+{
+void SynthEngine::prepare (double rate)
+{
+    sampleRate = rate;
+    voices.prepare (rate);
+    for (int l = 0; l < kNumLayers; ++l) layers[l].values = &params.layers[l];
+    reset();
+}
+
+void SynthEngine::reset() noexcept
+{
+    voices.reset();
+    for (auto& l : layers) l.lfoStart = l.lfoEnd = 0.0;
+    snap = true;
+}
+
+void SynthEngine::valuesChanged() noexcept
+{
+    const int total = juce::roundToInt (params.global[global::polyphony]);
+    if (! params.dual()) { voices.setVoices (total, 0); return; }
+    const int all = juce::jmax (2, total); // both layers need at least one voice
+    const int a = juce::jlimit (1, all - 1, juce::roundToInt (params.global[global::voicesA]));
+    voices.setVoices (a, all - a);
+}
+
+void SynthEngine::noteOn (int key, int channel, float velocity, bool ignoreLayerChannel) noexcept
+{
+    const int strength = juce::roundToInt (velocity * 127.0f);
+    for (int l = 0; l < (params.dual() ? 2 : 1); ++l)
+    {
+        const auto& p = params.layers[l].layer;
+        const auto inside = [&p] (int v, int low, int high) // works whichever way round the limits are set
+        {
+            return v >= juce::roundToInt (juce::jmin (p[low], p[high])) && v <= juce::roundToInt (juce::jmax (p[low], p[high]));
+        };
+        const int wantedChannel = juce::roundToInt (p[layer::channel]);
+        if ((ignoreLayerChannel || wantedChannel == 0 || wantedChannel == channel)
+            && inside (key, layer::keyLow, layer::keyHigh) && inside (strength, layer::velocityLow, layer::velocityHigh))
+            voices.noteOn (l, key, channel, velocity);
+    }
+}
+
+void SynthEngine::handleMidi (const juce::MidiMessage& m) noexcept
+{
+    const int ch = m.getChannel();
+    if (ch == 0) return;
+    if (m.isNoteOn())                noteOn (m.getNoteNumber(), ch, m.getFloatVelocity());
+    else if (m.isNoteOff())          voices.noteOff (m.getNoteNumber(), ch);
+    else if (m.isPitchWheel())       voices.channel (ch).bend = static_cast<float> (m.getPitchWheelValue() - 8192) / 8192.0f;
+    else if (m.isChannelPressure())  voices.channel (ch).pressure = static_cast<float> (m.getChannelPressureValue()) / 127.0f;
+    else if (m.isAftertouch())       voices.setPolyPressure (m.getNoteNumber(), ch, static_cast<float> (m.getAfterTouchValue()) / 127.0f);
+    else if (m.isAllNotesOff())      voices.releaseAll (ch);
+    else if (m.isAllSoundOff())      voices.silenceAll (ch);
+    else if (m.isController())
+    {
+        const int value = m.getControllerValue();
+        if (m.getControllerNumber() == 1)   voices.channel (ch).wheel = static_cast<float> (value) / 127.0f;
+        if (m.getControllerNumber() == 64)  voices.setSustain (ch, value >= 64);
+        if (m.getControllerNumber() == 121)
+        {
+            voices.setSustain (ch, false);
+            voices.channel (ch).bend = voices.channel (ch).wheel = voices.channel (ch).pressure = 0.0f;
+        }
+    }
+}
+
+Frame SynthEngine::targetFor (int l) const noexcept
+{
+    const auto& v = params.layers[l];
+    Frame f {};
+    const float layerPitch = v.layer[layer::octave] * 12.0f + v.layer[layer::transpose] + v.layer[layer::detune] * 0.01f;
+    for (int o = 0; o < kNumOscs; ++o)
+    {
+        const auto& p = v.osc[o];
+        const auto set = [&f, o] (int item, float x) { f[(size_t) fr::oscItem (o, item)] = x; };
+        set (fr::pitch, layerPitch + p[osc::octave] * 12.0f + p[osc::semi] + p[osc::fine] * 0.01f);
+        set (fr::width, p[osc::width]);   set (fr::level, p[osc::level]);   set (fr::pan, p[osc::pan]);
+        set (fr::sub, p[osc::sub]);       set (fr::noise, p[osc::noise]);   set (fr::detune, p[osc::detune]);
+        set (fr::spread, p[osc::spread]); set (fr::drift, p[osc::drift]);   set (fr::drive, p[osc::drive]);
+    }
+    for (int k = 0; k < kNumLinks; ++k) f[(size_t) (fr::link + k)] = v.linkAmount[k];
+    f[fr::cutoff] = std::log2 (v.filter[flt::cutoff]);
+    f[fr::resonance] = v.filter[flt::resonance];
+    f[fr::keyTrack] = v.filter[flt::keyTrack];
+    f[fr::layerPan] = v.layer[layer::pan];
+    const float balance = params.dual() ? params.global[global::balance] : 0.0f;
+    f[fr::volume] = juce::Decibels::decibelsToGain (v.layer[layer::volume], kSilenceDb) * juce::jmin (1.0f, 1.0f + (l == 0 ? -balance : balance));
+    return f;
+}
+
+void SynthEngine::render (float* left, float* right, int numSamples) noexcept
+{
+    juce::FloatVectorOperations::clear (left, numSamples);
+    juce::FloatVectorOperations::clear (right, numSamples);
+
+    const Frame targets[kNumLayers] { targetFor (0), targetFor (1) };
+    const float volumeTarget = juce::Decibels::decibelsToGain (params.global[global::volume], kSilenceDb);
+    const float bypassTarget = params.bypassed() ? 0.0f : 1.0f;
+    if (snap)
+    {
+        for (int l = 0; l < kNumLayers; ++l) layers[l].end = targets[l];
+        volume = volumeTarget;
+        bypassGain = bypassTarget;
+        snap = false;
+    }
+
+    for (int pos = 0; pos < numSamples;)
+    {
+        const int n = juce::jmin (kChunkSize, numSamples - pos);
+        const auto a = static_cast<float> (1.0 - std::exp (-n / (0.005 * sampleRate))); // 5 ms smoothing
+        const auto glide = [a] (float& now, float to) { now += a * (to - now); if (std::abs (to - now) < 1.0e-6f) now = to; };
+
+        for (int l = 0; l < kNumLayers; ++l)
+        {
+            auto& c = layers[l];
+            c.start = c.end;
+            for (size_t i = 0; i < c.end.size(); ++i) glide (c.end[i], targets[l][i]);
+            c.lfoStart = c.lfoEnd;
+            c.lfoEnd += params.layers[l].lfo[lfo::rate] * n / sampleRate;
+        }
+        voices.render (layers, params.global[global::tuning], params.global[global::bendRange], left + pos, right + pos, n);
+
+        const float g0 = volume * bypassGain;
+        glide (volume, volumeTarget);
+        glide (bypassGain, bypassTarget);
+        if (std::abs (bypassGain - bypassTarget) < 1.0e-4f) bypassGain = bypassTarget;
+        const float dg = (volume * bypassGain - g0) / static_cast<float> (n);
+        for (int i = 0; i < n; ++i)
+        {
+            const float g = g0 + dg * static_cast<float> (i + 1);
+            left[pos + i] *= g;
+            right[pos + i] *= g;
+        }
+        pos += n;
+    }
+    if (params.bypassed() && bypassGain <= 0.0f)
+        voices.silenceAll (0);
+}
+}

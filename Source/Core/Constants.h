@@ -1,0 +1,29 @@
+#pragma once
+
+namespace penta
+{
+constexpr int kMaxVoices = 16;
+constexpr int kNumLayers = 2;
+constexpr int kNumOscs = 3;
+constexpr int kNumLinks = 3;
+constexpr int kNumModSlots = 8;       // phase 7 raises this to 40
+constexpr int kMaxUnison = 8;
+constexpr int kChunkSize = 32;        // longest stretch rendered between control updates
+constexpr int kMaxOversampling = 4;
+constexpr int kNumMidiChannels = 16;
+constexpr int kUnisonBudget = 240;    // oscillator copies x oversampling, for the whole instrument
+constexpr float kVoiceGain = 0.2f;    // headroom, so chords do not clip straight away
+constexpr float kMinCutoffHz = 20.0f;
+constexpr float kMaxCutoffHz = 20000.0f;
+constexpr float kSilenceDb = -60.0f;  // volumes at their minimum mean "off"
+
+enum class Wave { sine, triangle, saw, pulse };
+enum class Shaper { off, fold, saturate, clip };
+enum class Output { filter, direct };
+enum class LinkMode { off, fm, pm, ring, sync, cross };
+enum class LfoShape { sine, triangle, saw, square, sampleHold };
+
+/** Which oscillator drives which: link 0 is 1>2, link 1 is 2>3, link 2 is 1>3. */
+struct Link { int from, to; };
+constexpr Link kLinks[kNumLinks] { { 0, 1 }, { 1, 2 }, { 0, 2 } };
+}

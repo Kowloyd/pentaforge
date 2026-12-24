@@ -1,0 +1,604 @@
+// Unit, audio-quality and performance tests. Exit code 0 means every check passed.
+//   PentaforgeTests [folder]   with a folder, screenshots of each page are saved there
+#include <juce_audio_utils/juce_audio_utils.h>
+#include <juce_dsp/juce_dsp.h>
+#include <iostream>
+#include <numeric>
+#include <set>
+#include "AllocationGuard.h"
+#include "Core/Constants.h"
+#include "Plugin/PluginEditor.h"
+
+using namespace juce;
+JUCE_BEGIN_IGNORE_WARNINGS_GCC_LIKE ("-Wfloat-equal") // exact silence is meant literally here
+namespace ids
+{
+using namespace penta::ids;
+const String oscWave = osc (0, 0, penta::osc::wave), oscOctave = osc (0, 0, penta::osc::octave), oscWidth = osc (0, 0, penta::osc::width), oscLevel = osc (0, 0, penta::osc::level),
+             oscPan = osc (0, 0, penta::osc::pan), filterMode = filter (0, penta::flt::mode), cutoff = filter (0, penta::flt::cutoff), resonance = filter (0, penta::flt::resonance),
+             keyTrack = filter (0, penta::flt::keyTrack), attack = ampEnv (0, penta::env::attack), decay = ampEnv (0, penta::env::decay), sustain = ampEnv (0, penta::env::sustain),
+             release = ampEnv (0, penta::env::release), velocityAmount = velocity (0), volume = global (penta::global::volume), tuning = global (penta::global::tuning),
+             bendRange = global (penta::global::bendRange), polyphony = global (penta::global::polyphony), bypass = global (penta::global::bypass), mode = global (penta::global::mode);
+}
+using penta::Shaper; using penta::LinkMode;
+
+namespace
+{
+int failures = 0, checks = 0;
+void check (bool ok, const String& what)
+{
+    ++checks;
+    if (! ok) ++failures;
+    std::cout << (ok ? "  ok    " : "  FAIL  ") << what << std::endl;
+}
+void section (const char* name) { std::cout << "\n" << name << std::endl; }
+
+struct Rig
+{
+    Rig (double sampleRate = 48000.0, int blockSize = 512) : rate (sampleRate), block (blockSize)
+    {
+        p.setPlayConfigDetails (0, 2, rate, block);
+        p.prepareToPlay (rate, block);
+    }
+    void set (const String& id, float value)
+    {
+        auto* q = p.state.getParameter (id);
+        q->setValueNotifyingHost (q->convertTo0to1 (value));
+    }
+    void plain() // a bare, steady tone for measurements
+    {
+        set (ids::cutoff, 20000); set (ids::resonance, 0); set (ids::keyTrack, 0); set (ids::sustain, 1);
+        set (ids::velocityAmount, 0); set (ids::volume, 0); set (ids::attack, 0.001f); set (ids::release, 0.01f); set (ids::oscLevel, 1);
+    }
+    /** Renders with events given in absolute samples. */
+    AudioBuffer<float> run (int samples, const MidiBuffer& events = {})
+    {
+        AudioBuffer<float> all (2, samples);
+        for (int pos = 0; pos < samples; pos += block)
+        {
+            const int n = jmin (block, samples - pos);
+            AudioBuffer<float> b (all.getArrayOfWritePointers(), 2, pos, n);
+            MidiBuffer m;
+            m.addEvents (events, pos, n, -pos);
+            p.processBlock (b, m);
+        }
+        return all;
+    }
+    PentaforgeProcessor p;
+    double rate;
+    int block;
+};
+
+MidiBuffer note (int n, int on = 0, int off = -1, float vel = 1.0f)
+{
+    MidiBuffer m;
+    m.addEvent (MidiMessage::noteOn (1, n, vel), on);
+    if (off >= 0) m.addEvent (MidiMessage::noteOff (1, n), off);
+    return m;
+}
+
+float peak (const AudioBuffer<float>& b, int from = 0) { return b.getMagnitude (from, b.getNumSamples() - from); }
+bool finite (const AudioBuffer<float>& b)
+{
+    for (int c = 0; c < 2; ++c) for (int i = 0; i < b.getNumSamples(); ++i) if (! std::isfinite (b.getSample (c, i))) return false;
+    return true;
+}
+float difference (const AudioBuffer<float>& a, const AudioBuffer<float>& b)
+{
+    float d = 0;
+    for (int c = 0; c < 2; ++c) for (int i = 0; i < jmin (a.getNumSamples(), b.getNumSamples()); ++i)
+        d = jmax (d, std::abs (a.getSample (c, i) - b.getSample (c, i)));
+    return d;
+}
+
+constexpr int kOrder = 16, kFft = 1 << kOrder;
+std::vector<float> spectrum (const AudioBuffer<float>& b, int from)
+{
+    std::vector<float> d (kFft * 2, 0.0f);
+    std::copy_n (b.getReadPointer (0, from), kFft, d.begin());
+    dsp::WindowingFunction<float> w (kFft, dsp::WindowingFunction<float>::blackmanHarris);
+    w.multiplyWithWindowingTable (d.data(), kFft);
+    dsp::FFT (kOrder).performFrequencyOnlyForwardTransform (d.data());
+    d.resize (kFft / 2);
+    return d;
+}
+double strongestHz (const std::vector<float>& s, double rate)
+{
+    const auto k = std::max_element (s.begin() + 2, s.end() - 2) - s.begin();
+    const double a = std::log (s[(size_t) k - 1] + 1e-12), b = std::log (s[(size_t) k] + 1e-12), c = std::log (s[(size_t) k + 1] + 1e-12);
+    return (double (k) + 0.5 * (a - c) / (a - 2 * b + c)) * rate / kFft;
+}
+
+//==============================================================================
+void testTuning()
+{
+    section ("Tuning at every sample rate");
+    for (double rate : { 44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0 })
+    {
+        double worst = 0;
+        for (int n : { 45, 69, 93, 105 })
+        {
+            Rig r (rate);
+            r.plain(); r.set (ids::oscWave, 0);
+            const auto a = r.run (8192 + kFft, note (n));
+            worst = jmax (worst, std::abs (1200.0 * std::log2 (strongestHz (spectrum (a, 8192), rate) / MidiMessage::getMidiNoteInHertz (n))));
+        }
+        check (worst < 0.1, String (rate, 0) + " Hz: largest error " + String (worst, 4) + " cents");
+    }
+}
+
+void testAliasing()
+{
+    section ("Aliasing: energy outside the harmonic series");
+    for (double rate : { 44100.0, 96000.0 })
+        for (int wave : { 1, 2, 3 })
+        {
+            double worst = -300; int worstNote = 0;
+            for (int n : { 60, 84, 96, 103, 108 })
+            {
+                Rig r (rate);
+                r.plain(); r.set (ids::oscWave, (float) wave); r.set (ids::oscWidth, 0.3f);
+                const auto s = spectrum (r.run (8192 + kFft, note (n)), 8192);
+                const double bin = MidiMessage::getMidiNoteInHertz (n) / rate * kFft;
+                float top = 0, stray = 0;
+                for (size_t k = 8; k < s.size(); ++k)
+                {
+                    const double h = double (k) / bin, away = std::abs (h - std::round (h)) * bin;
+                    if (away < 6 && std::round (h) > 0) top = jmax (top, s[k]); else if (away > 12 || std::round (h) < 1) stray = jmax (stray, s[k]);
+                }
+                const double db = Decibels::gainToDecibels (stray / top, -300.0f);
+                if (db > worst) { worst = db; worstNote = n; }
+            }
+            const char* names[] { "sine", "triangle", "saw", "pulse" };
+            check (worst < -80, String (names[wave]) + " at " + String (rate, 0) + " Hz: worst stray component "
+                                    + String (worst, 1) + " dB (note " + String (worstNote) + ")");
+        }
+}
+
+void testBlockSizes()
+{
+    section ("Same sound at every buffer size");
+    MidiBuffer m = note (52, 100, 20000);
+    m.addEvents (note (59, 1777, 30001, 0.6f), 0, -1, 0);
+    Rig ref (48000, 32);
+    const auto expected = ref.run (48000, m);
+    for (int size : { 1, 17, 64, 333, 512, 2048 })
+    {
+        Rig r (48000, size);
+        const float d = difference (expected, r.run (48000, m));
+        check (d < 0.002f && peak (expected) > 0.05f, "buffer " + String (size) + ": largest difference " + String (d, 6));
+    }
+}
+
+void testBlockSizesRich()
+{
+    const auto rich = [] (int size)
+    {
+        Rig r (48000, size); r.set (ids::mode, 1);
+        for (int l = 0; l < 2; ++l) for (int o = 0; o < 3; ++o) { r.set (ids::osc (l, o, penta::osc::level), 0.5f); r.set (ids::osc (l, o, penta::osc::unison), 3); r.set (ids::osc (l, o, penta::osc::octave), (float) (o - 1)); }
+        r.set (ids::link (0, 0, false), 5); r.set (ids::link (0, 1, false), 4); r.set (ids::link (1, 2, false), 2);
+        r.set (ids::mod (0, 0, ids::Slot::source), 1); r.set (ids::mod (0, 0, ids::Slot::destination), 2); r.set (ids::mod (0, 0, ids::Slot::amount), 0.5f);
+        MidiBuffer m = note (52, 100, 20000); m.addEvents (note (59, 1777, 30001, 0.6f), 0, -1, 0);
+        return r.run (36000, m);
+    };
+    const auto expected = rich (32);
+    for (int size : { 64, 512, 2048 })
+    {
+        const float d = difference (expected, rich (size));
+        check (d < 0.01f, "full patch, buffer " + String (size) + ": largest difference " + String (d, 6) + " at a peak of " + String (peak (expected), 2));
+    }
+}
+
+void testNotes()
+{
+    section ("Notes, pedal and voice limits");
+    {
+        Rig r; MidiBuffer m; Random rnd (7); std::set<int> down; int most = 0;
+        for (int i = 0; i < 48000 * 20; i += 211)
+        {
+            const int n = 24 + rnd.nextInt (80), ch = 1 + rnd.nextInt (3), at = i;
+            const int act = rnd.nextInt (12);
+            if (act < 6)       m.addEvent (MidiMessage::noteOn (ch, n, 0.1f + 0.9f * rnd.nextFloat()), at);
+            else if (act < 10) m.addEvent (MidiMessage::noteOff (ch, n), at);
+            else if (act < 11) m.addEvent (MidiMessage::controllerEvent (ch, 64, rnd.nextInt (128)), at);
+            else               m.addEvent (MidiMessage::pitchWheel (ch, rnd.nextInt (16384)), at);
+        }
+        AudioBuffer<float> b (2, 512); bool ok = true;
+        for (int pos = 0; pos < 48000 * 20; pos += 512)
+        {
+            MidiBuffer part; part.addEvents (m, pos, 512, -pos);
+            r.p.processBlock (b, part);
+            most = jmax (most, r.p.toGui.activeVoices.load()); ok = ok && finite (b) && peak (b) < 8;
+        }
+        MidiBuffer off;
+        for (int ch = 1; ch <= 3; ++ch) { off.addEvent (MidiMessage::controllerEvent (ch, 64, 0), 0);
+            for (int n = 0; n < 128; ++n) off.addEvent (MidiMessage::noteOff (ch, n), 0); }
+        r.run (512, off);
+        const auto tail = r.run (48000 * 2);
+        check (ok, "20 s of random playing stays finite and bounded");
+        check (most == penta::kMaxVoices, "never more than 16 voices (peak " + String (most) + ")");
+        check (peak (tail, 48000) == 0.0f && r.p.toGui.activeVoices == 0, "no stuck notes after all keys are released");
+    }
+    {
+        Rig r; r.plain();
+        MidiBuffer m = note (60, 10, 5000);
+        m.addEvent (MidiMessage::controllerEvent (1, 64, 127), 0);
+        const float held = peak (r.run (24000, m), 20000);
+        MidiBuffer up; up.addEvent (MidiMessage::controllerEvent (1, 64, 0), 0);
+        check (held > 0.05f && peak (r.run (24000, up), 12000) == 0.0f, "sustain pedal holds, then releases");
+    }
+    {
+        Rig r; r.set (ids::polyphony, 3);
+        MidiBuffer m; for (int i = 0; i < 8; ++i) m.addEvent (MidiMessage::noteOn (1, 50 + i, 1.0f), i * 1000);
+        r.run (10240, m);
+        check (r.p.toGui.activeVoices == 3, "polyphony limit of 3 is respected");
+    }
+    {
+        Rig r; r.plain(); r.set (ids::oscWave, 0); r.set (ids::bendRange, 12);
+        MidiBuffer m; m.addEvent (MidiMessage::pitchWheel (1, 16383), 0); m.addEvent (MidiMessage::noteOn (1, 57, 1.0f), 1);
+        const double hz = strongestHz (spectrum (r.run (8192 + kFft, m), 8192), r.rate);
+        check (std::abs (1200 * std::log2 (hz / 440.0)) < 1.0, "full bend with range 12 raises A3 to " + String (hz, 2) + " Hz");
+    }
+}
+
+float sharpest (const AudioBuffer<float>& a) // largest jump in slope: a click is a spike here
+{
+    float worst = 0; const auto* d = a.getReadPointer (0);
+    for (int i = 2; i < a.getNumSamples(); ++i) worst = jmax (worst, std::abs (d[i] - 2 * d[i - 1] + d[i - 2]));
+    return worst;
+}
+
+void testClicks()
+{
+    section ("Clicks and DC");
+    MidiBuffer m; for (int i = 0; i < 60; ++i) m.addEvent (MidiMessage::noteOn (1, 57 + i % 12, 1.0f), i * 1501);
+    Rig one; one.plain(); one.set (ids::oscWave, 0); one.set (ids::polyphony, 1); one.set (ids::attack, 0.005f);
+    const auto stolen = one.run (96000, m);
+    // A hard cut of this signal would jump by up to its peak in one sample.
+    const float ratio = sharpest (stolen) / peak (stolen);
+    check (ratio < 0.03f, "voice stealing: sharpest step is " + String (ratio * 100, 2) + " % of the peak");
+
+    Rig q; q.plain(); q.set (ids::oscWave, 0); q.run (4800, note (57));
+    float worst = 0;
+    for (int i = 0; i < 40; ++i)
+    {
+        q.set (ids::cutoff, i % 2 ? 20000.0f : 200.0f); q.set (ids::oscPan, i % 2 ? -1.0f : 1.0f); q.set (ids::volume, i % 2 ? 0.0f : -20.0f);
+        worst = jmax (worst, sharpest (q.run (2048)));
+    }
+    check (worst < 0.01f, "sudden cutoff, pan and volume jumps: sharpest step " + String (worst, 5));
+
+    float dc = 0;
+    for (int w = 0; w < 4; ++w)
+    {
+        Rig r; r.plain(); r.set (ids::oscWave, (float) w); r.set (ids::oscWidth, 0.1f);
+        const auto a = r.run (8192 + kFft, note (69));
+        dsp::WindowingFunction<float> win (kFft, dsp::WindowingFunction<float>::blackmanHarris);
+        std::vector<float> d (a.getReadPointer (0, 8192), a.getReadPointer (0, 8192) + kFft);
+        win.multiplyWithWindowingTable (d.data(), kFft);
+        dc = jmax (dc, std::abs (std::accumulate (d.begin(), d.end(), 0.0f) / (float) kFft) / peak (a));
+    }
+    check (dc < 0.001f, "DC offset below 0.1 % of the peak in every waveform (" + String (dc * 100, 4) + " %)");
+}
+
+void testStructure()
+{
+    section ("Switching settings while a note sounds");
+    Rig r; r.plain(); r.set (ids::oscWave, 0); r.set (ids::osc (0, 1, penta::osc::wave), 0); r.set (ids::osc (0, 1, penta::osc::level), 0.7f);
+    r.run (9600, note (45)); const float steady = sharpest (r.run (4800)), top = peak (r.run (4800));
+    const auto switching = [&] (const String& id, std::initializer_list<int> values, const char* name)
+    {
+        float worst = 0;
+        for (int v : values) { r.set (id, (float) v); worst = jmax (worst, sharpest (r.run (4800))); }
+        check (worst < 0.02f * top + 3 * steady, String (name) + ": sharpest step " + String (100 * worst / top, 2) + " % of the peak");
+    };
+    switching (ids::filterMode, { 0, 1, 3, 1, 0, 1 }, "filter mode");
+    switching (ids::link (0, 0, false), { 3, 0, 2, 0 }, "routing (ring, PM)");
+    switching (ids::osc (0, 0, penta::osc::shaper), { 2, 0, 2, 0 }, "waveshaper");
+    switching (ids::osc (0, 0, penta::osc::unison), { 5, 1, 8, 1 }, "unison");
+    switching (ids::osc (0, 0, penta::osc::output), { 1, 0 }, "output");
+}
+
+double stray (Rig& r, int n, double extra = 1.0) // strongest component outside the harmonics of the note, in dB
+{
+    const auto s = spectrum (r.run (8192 + kFft, note (n)), 8192);
+    const double bin = extra * MidiMessage::getMidiNoteInHertz (n) / r.rate * kFft;
+    float top = 0, off = 0;
+    for (size_t k = 8; k < s.size(); ++k)
+    {
+        const double h = double (k) / bin, away = std::abs (h - std::round (h)) * bin;
+        if (away < 6 && std::round (h) > 0) top = jmax (top, s[k]); else if (away > 12 || std::round (h) < 1) off = jmax (off, s[k]);
+    }
+    return Decibels::gainToDecibels (off / top, -300.0f);
+}
+
+void testNonlinearAliasing()
+{
+    section ("Aliasing of the processes that create new partials (48 kHz)");
+    struct Case { const char* name; LinkMode link; Shaper shaper; float amount; int carrier, driver; float limit; };
+    for (const auto& c : { Case { "hard sync, saw", LinkMode::sync, Shaper::off, 1.0f, 2, 2, -55 }, Case { "PM, sine by sine", LinkMode::pm, Shaper::off, 0.7f, 0, 0, -75 },
+                           Case { "FM, sine by sine", LinkMode::fm, Shaper::off, 0.5f, 0, 0, -75 }, Case { "ring, saw by saw", LinkMode::ring, Shaper::off, 1.0f, 2, 2, -70 },
+                           Case { "fold, sine", LinkMode::off, Shaper::fold, 0.6f, 0, 0, -75 }, Case { "saturate, saw", LinkMode::off, Shaper::saturate, 0.6f, 2, 2, -55 },
+                           Case { "clip, sine", LinkMode::off, Shaper::clip, 0.6f, 0, 0, -60 } })
+    {
+        double worst = -300; int worstNote = 0;
+        for (int n : { 48, 60, 72, 84, 91 })
+        {
+            Rig r; r.plain(); r.set (ids::oscLevel, 0); r.set (ids::oscWave, (float) c.driver);
+            r.set (ids::osc (0, 1, penta::osc::level), 1); r.set (ids::osc (0, 1, penta::osc::wave), (float) c.carrier);
+            if (c.link == LinkMode::sync) r.set (ids::osc (0, 1, penta::osc::semi), 7);
+            r.set (ids::link (0, 0, false), (float) (int) c.link); r.set (ids::link (0, 0, true), c.amount);
+            r.set (ids::osc (0, 1, penta::osc::shaper), (float) (int) c.shaper); r.set (ids::osc (0, 1, penta::osc::drive), c.amount);
+            const double db = stray (r, n);
+            if (db > worst) { worst = db; worstNote = n; }
+        }
+        check (worst < c.limit, String (c.name) + ": worst stray component " + String (worst, 1) + " dB (note " + String (worstNote) + ")");
+    }
+}
+
+void testLayers()
+{
+    section ("Layers");
+    const auto loud = [] (Rig& r, int key, int ch, float vel)
+    {
+        MidiBuffer m; m.addEvent (MidiMessage::noteOn (ch, key, vel), 0);
+        const float p = peak (r.run (9600, m)); r.p.reset(); return p > 0.005f;
+    };
+    // Layer A silent, Layer B audible: so any sound proves B is playing.
+    Rig r; r.set (ids::mode, 1); r.set (ids::layer (0, penta::layer::volume), -60);
+    check (loud (r, 60, 1, 0.8f), "Dual mode adds Layer B");
+    r.set (ids::mode, 0); check (! loud (r, 60, 1, 0.8f), "Single mode leaves it out"); r.set (ids::mode, 1);
+    r.set (ids::layer (1, penta::layer::keyLow), 60); r.set (ids::layer (1, penta::layer::keyHigh), 72);
+    check (! loud (r, 59, 1, 0.8f) && loud (r, 60, 1, 0.8f) && loud (r, 72, 1, 0.8f) && ! loud (r, 73, 1, 0.8f), "keyboard split");
+    r.set (ids::layer (1, penta::layer::velocityLow), 64);
+    check (! loud (r, 65, 1, 0.4f) && loud (r, 65, 1, 0.9f), "velocity split");
+    r.set (ids::layer (1, penta::layer::channel), 5);
+    check (! loud (r, 65, 1, 0.9f) && loud (r, 65, 5, 0.9f), "separate MIDI channel");
+
+    for (int a : { 8, 12, 4, 15 })
+    {
+        Rig v; v.set (ids::mode, 1); v.set (ids::global (penta::global::voicesA), (float) a); v.set (ids::layer (1, penta::layer::keyHigh), 30);
+        MidiBuffer m; for (int i = 0; i < 20; ++i) m.addEvent (MidiMessage::noteOn (1, 40 + i, 0.8f), i * 10);
+        v.run (2048, m); const int only = v.p.toGui.activeVoices;
+        v.set (ids::layer (1, penta::layer::keyHigh), 127); v.p.reset(); v.run (2048, m);
+        check (only == a && v.p.toGui.activeVoices == 16, "voice split " + String (a) + " + " + String (16 - a));
+    }
+    Rig t; t.plain(); t.set (ids::oscWave, 0); t.set (ids::layer (0, penta::layer::octave), 1); t.set (ids::layer (0, penta::layer::transpose), -5);
+    const double hz = strongestHz (spectrum (t.run (8192 + kFft, note (62)), 8192), t.rate);
+    check (std::abs (1200 * std::log2 (hz / 440.0)) < 0.1, "layer octave and transpose: D4 sounds at " + String (hz, 2) + " Hz");
+}
+
+void testModulation()
+{
+    section ("Modulation: every source and every destination");
+    const auto render = [] (int source, int destination, float amount)
+    {
+        Rig r; r.set (ids::cutoff, 1500); r.set (ids::resonance, 0.4f);
+        for (int o = 0; o < 3; ++o)
+        {
+            const auto s = [&] (int p, float v) { r.set (ids::osc (0, o, p), v); };
+            s (penta::osc::wave, 3); s (penta::osc::level, 0.5f); s (penta::osc::unison, 3); s (penta::osc::shaper, 2); s (penta::osc::semi, (float) (o * 5));
+            s (penta::osc::sub, 0.3f); s (penta::osc::noise, 0.1f); s (penta::osc::drift, 0.3f);
+        }
+        r.set (ids::link (0, 0, false), 2); r.set (ids::link (0, 1, false), 3); r.set (ids::link (0, 2, false), 1);
+        r.set (ids::mod (0, 0, ids::Slot::source), (float) source); r.set (ids::mod (0, 0, ids::Slot::destination), (float) destination); r.set (ids::mod (0, 0, ids::Slot::amount), amount);
+        MidiBuffer m = note (50, 5, -1, 0.7f);
+        m.addEvent (MidiMessage::controllerEvent (1, 1, 100), 0); m.addEvent (MidiMessage::channelPressureChange (1, 90), 0); m.addEvent (MidiMessage::pitchWheel (1, 11000), 0);
+        return r.run (12000, m);
+    };
+    const auto plain = render (0, 0, 0);
+    const auto test = [&] (int s, int d, StringArray& dead) { if (difference (plain, render (s, d, 0.6f)) < 0.003f) dead.add (penta::mod::sourceNames()[s] + " > " + penta::mod::destinationNames()[d]); };
+    StringArray dead;
+    for (int s = 1; s < penta::mod::sourceCount; ++s) test (s, 2, dead);
+    check (dead.isEmpty(), "all " + String (penta::mod::sourceCount - 1) + " sources move the filter " + dead.joinIntoString (", "));
+    dead.clear();
+    for (int d = 1; d < penta::mod::numDestinations(); ++d) test (penta::mod::lfo1, d, dead);
+    check (dead.isEmpty(), "all " + String (penta::mod::numDestinations() - 1) + " destinations respond to the LFO " + dead.joinIntoString (", "));
+    Rig p; p.plain(); p.set (ids::oscWave, 0); p.set (ids::mod (0, 0, ids::Slot::source), penta::mod::modWheel); p.set (ids::mod (0, 0, ids::Slot::destination), 1); p.set (ids::mod (0, 0, ids::Slot::amount), 1);
+    MidiBuffer m; m.addEvent (MidiMessage::controllerEvent (1, 1, 127), 0); m.addEvent (MidiMessage::noteOn (1, 45, 1.0f), 1);
+    const double hz = strongestHz (spectrum (p.run (8192 + kFft, m), 8192), p.rate);
+    check (std::abs (1200 * std::log2 (hz / 440.0)) < 0.5, "full pitch amount is exactly two octaves (" + String (hz, 2) + " Hz)");
+}
+
+void testPhase1()
+{
+    section ("Projects saved with phase 1");
+    const File folder (PENTAFORGE_TEST_DATA); MemoryBlock saved, audio;
+    folder.getChildFile ("phase1.state").loadFileAsData (saved); folder.getChildFile ("phase1.f32").loadFileAsData (audio);
+    Rig r; for (auto* q : r.p.getParameters()) if (q != r.p.getBypassParameter()) q->setValueNotifyingHost (0.7f); // must all be replaced on load
+    r.p.setStateInformation (saved.getData(), (int) saved.getSize()); r.p.reset();
+    MidiBuffer m = note (48, 0, 12000, 0.8f); m.addEvents (note (55, 3000, 13000, 0.5f), 0, -1, 0); m.addEvents (note (64, 6000, 14000), 0, -1, 0);
+    const auto a = r.run (20000, m); const auto* old = static_cast<const float*> (audio.getData()); float d = 0, top = 0;
+    for (int i = 0; i < 20000; ++i) { d = jmax (d, std::abs (a.getSample (0, i) - old[i])); top = jmax (top, std::abs (old[i])); }
+    check (audio.getSize() == 80000 && top > 0.05f && d < 0.001f, "sound the same: largest difference " + String (d, 6) + " at a peak of " + String (top, 3));
+}
+
+void testStability()
+{
+    section ("Stability with random settings at every sample rate");
+    for (double rate : { 44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0 })
+    {
+        Rig r (rate, 128); Random rnd (3); bool ok = true; float top = 0;
+        MidiBuffer m; for (int i = 0; i < 16; ++i) m.addEvent (MidiMessage::noteOn (1, 30 + i * 5, 1.0f), 0);
+        r.run (128, m);
+        for (int i = 0; i < 3000; ++i)
+        {
+            for (auto* p : r.p.getParameters())
+                if (p != r.p.getBypassParameter() && rnd.nextInt (4) == 0)
+                    p->setValueNotifyingHost (rnd.nextInt (3) == 0 ? (float) rnd.nextInt (2) : rnd.nextFloat());
+            if (i % 8 == 0) { MidiBuffer k; k.addEvent (MidiMessage::noteOn (1, rnd.nextInt (128), 1.0f), rnd.nextInt (128)); r.run (128, k); }
+            const auto a = r.run (128); ok = ok && finite (a); top = jmax (top, peak (a));
+        }
+        check (ok && top < 200, String (rate, 0) + " Hz: finite, loudest sample " + String (top, 1));
+    }
+}
+
+void testRealtime()
+{
+    section ("Audio thread");
+    if (! AllocationGuard::supported()) { std::cout << "  skip  allocation counting needs glibc" << std::endl; return; }
+    Rig r; AudioBuffer<float> b (2, 512); int hits = 0; Random rnd (5);
+    for (int i = 0; i < 400; ++i)
+    {
+        MidiBuffer m;
+        m.addEvent (MidiMessage::noteOn (1, 30 + rnd.nextInt (60), 0.8f), 3); m.addEvent (MidiMessage::noteOff (1, 30 + rnd.nextInt (60)), 200);
+        m.addEvent (MidiMessage::controllerEvent (1, 64, rnd.nextInt (128)), 300); m.addEvent (MidiMessage::pitchWheel (1, rnd.nextInt (16384)), 301);
+        r.p.screenKeys.push ({ 60 + i % 12, i % 2 ? 0.0f : 0.7f });
+        r.set (ids::mode, (float) (i / 50 % 2)); r.set (ids::osc (0, 1, penta::osc::level), 0.5f); r.set (ids::link (0, 0, false), (float) (i / 20 % 6));
+        r.set (ids::osc (0, 0, penta::osc::shaper), (float) (i / 30 % 4)); r.set (ids::osc (0, 0, penta::osc::unison), (float) (1 + i % 8)); r.set (ids::mod (0, 0, ids::Slot::source), (float) (i % 9)); r.set (ids::mod (0, 0, ids::Slot::destination), (float) (i % 38)); r.set (ids::mod (0, 0, ids::Slot::amount), 0.5f);
+        r.set (ids::oscWave, (float) (i % 4)); r.set (ids::filterMode, (float) (i / 4 % 4));
+        AllocationGuard guard; r.p.processBlock (b, m); hits += guard.count();
+    }
+    check (hits == 0, "processBlock made " + String (hits) + " heap calls in 400 busy blocks");
+}
+
+void testParameters()
+{
+    section ("Every parameter changes the sound");
+    Rig listing; StringArray dead; int count = 0; float weakest = 10; String weakestID;
+    for (auto* base : listing.p.getParameters())
+    {
+        const auto id = dynamic_cast<RangedAudioParameter*> (base)->getParameterID();
+        const auto render = [&] (bool changed)
+        {
+            Rig r; r.set (ids::mode, 1); r.set (ids::layer (1, penta::layer::detune), 7);
+            for (int l = 0; l < 2; ++l) // a patch in which every module is in use
+            {
+                for (int o = 0; o < 3; ++o)
+                {
+                    const auto s = [&] (int p, float v) { r.set (ids::osc (l, o, p), v); };
+                    s (penta::osc::wave, 3); s (penta::osc::level, 0.4f); s (penta::osc::unison, 3); s (penta::osc::shaper, 2); s (penta::osc::semi, (float) (o * 4));
+                    s (penta::osc::sub, 0.2f); s (penta::osc::noise, 0.1f); s (penta::osc::drift, 0.4f);
+                    r.set (ids::link (l, o, false), (float) (1 + o));
+                }
+                for (int s = 0; s < penta::kNumModSlots; ++s)
+                {
+                    r.set (ids::mod (l, s, ids::Slot::source), (float) (s % 2 + 1)); r.set (ids::mod (l, s, ids::Slot::destination), (float) (s + 2)); r.set (ids::mod (l, s, ids::Slot::amount), 0.3f);
+                }
+                r.set (ids::filter (l, penta::flt::cutoff), 2000); r.set (ids::modEnv (l, penta::env::sustain), 0.5f);
+            }
+            if (changed)
+            {
+                auto* q = r.p.state.getParameter (id);
+                const float to = id.endsWith ("key_low") || id.endsWith ("vel_low") ? 0.6f : id.endsWith ("key_high") || id.endsWith ("vel_high") ? 0.4f : q->getValue() > 0.5f ? 0.1f : 0.9f;
+                q->setValueNotifyingHost (to);
+            }
+            MidiBuffer m; m.addEvent (MidiMessage::pitchWheel (1, 12000), 0);
+            for (int i = 0; i < 16; ++i) m.addEvent (MidiMessage::noteOn (1, 40 + i * 3, 0.5f), 10 + i * 50);
+            for (int i = 0; i < 16; ++i) m.addEvent (MidiMessage::noteOff (1, 40 + i * 3), 12000);
+            return r.run (18000, m);
+        };
+        const float d = difference (render (false), render (true)); ++count;
+        if (d < 0.005f) dead.add (id);
+        if (d < weakest) { weakest = d; weakestID = id; }
+    }
+    check (dead.isEmpty(), String (count) + " parameters tested, smallest change " + String (weakest, 3) + " (" + weakestID + ") " + dead.joinIntoString (", "));
+}
+
+void testState()
+{
+    section ("Saving and restoring");
+    Rig a, b; Random rnd (11);
+    for (auto* p : a.p.getParameters()) if (p != a.p.getBypassParameter()) p->setValueNotifyingHost (rnd.nextFloat());
+    a.p.editorScale = 0.75f;
+    MemoryBlock data; a.p.getStateInformation (data); b.p.setStateInformation (data.getData(), (int) data.getSize());
+    float worst = 0;
+    for (int i = 0; i < a.p.getParameters().size(); ++i) worst = jmax (worst, std::abs (a.p.getParameters()[i]->getValue() - b.p.getParameters()[i]->getValue()));
+    check (worst < 1e-4f && b.p.editorScale == 0.75f, "all parameters and the window size survive a project reload");
+    const char junk[] = "not a preset"; b.p.setStateInformation (junk, sizeof (junk));
+    float after = 0;
+    for (int i = 0; i < a.p.getParameters().size(); ++i) after = jmax (after, std::abs (a.p.getParameters()[i]->getValue() - b.p.getParameters()[i]->getValue()));
+    check (after < 1e-4f, "damaged data is ignored");
+
+    Rig u; auto* cut = u.p.state.getParameter (ids::cutoff); const float before = cut->getValue();
+    { ParameterAttachment att (*cut, [] (float) {}); att.setValueAsCompleteGesture (300.0f); }
+    const float changed = cut->getValue();
+    u.p.undo.undo(); const float undone = cut->getValue();
+    u.p.undo.redo(); const float redone = cut->getValue();
+    u.p.undo.undo(); u.set (ids::cutoff, 999); // automation, not an edit
+    check (! u.p.undo.canUndo(), "host automation stays out of the undo history");
+    check (changed != before && std::abs (undone - before) < 1e-4f && std::abs (redone - changed) < 1e-4f, "undo and redo");
+
+    Rig y; y.run (4800, note (60)); y.set (ids::bypass, 1); y.run (9600);
+    const float quiet = peak (y.run (4800)); y.set (ids::bypass, 0);
+    check (quiet == 0.0f && peak (y.run (4800, note (60))) > 0.02f, "bypass is silent, and sound returns afterwards");
+}
+
+void collect (Component& c, StringArray& found)
+{
+    if (c.getComponentID().isNotEmpty()) found.add (c.getComponentID());
+    for (auto* k : c.getChildren()) collect (*k, found);
+}
+
+void testEditor (const File& shots)
+{
+    section ("Interface");
+    Rig r; r.p.editorScale = 1.0f;
+    std::unique_ptr<AudioProcessorEditor> base (r.p.createEditor());
+    auto* e = dynamic_cast<PentaforgeEditor*> (base.get());
+    StringArray found; collect (*e, found);
+    StringArray missing;
+    for (auto* p : r.p.getParameters()) { const auto id = dynamic_cast<RangedAudioParameter*> (p)->getParameterID(); if (! found.contains (id)) missing.add (id); }
+    check (missing.isEmpty(), "every parameter has a control " + missing.joinIntoString (", "));
+
+    e->addToDesktop (0); e->setVisible (true);
+    MidiBuffer m; for (int n : { 48, 60, 64, 67 }) m.addEvent (MidiMessage::noteOn (1, n, 0.9f), 0);
+    r.run (48000, m);
+    MessageManager::getInstance()->runDispatchLoopUntil (300);
+    for (float s : { 0.5f, 1.0f, 1.5f })
+    {
+        e->setScale (s);
+        check (e->getWidth() == roundToInt (1500 * s) && e->getHeight() == roundToInt (1000 * s), "scale " + String (roundToInt (s * 100)) + " %");
+    }
+    e->setScale (1.0f);
+    r.set (ids::mode, 1); r.set (ids::osc (0, 1, penta::osc::level), 0.6f); r.set (ids::osc (0, 1, penta::osc::wave), 0); r.set (ids::osc (0, 1, penta::osc::octave), 1);
+    r.set (ids::osc (0, 2, penta::osc::level), 0.4f); r.set (ids::osc (0, 2, penta::osc::wave), 3); r.set (ids::osc (0, 2, penta::osc::unison), 5); r.set (ids::osc (0, 0, penta::osc::shaper), 1);
+    r.set (ids::link (0, 0, false), 2); r.set (ids::link (0, 2, false), 5); r.set (ids::mod (0, 0, ids::Slot::source), 1); r.set (ids::mod (0, 0, ids::Slot::destination), 2); r.set (ids::mod (0, 0, ids::Slot::amount), 0.45f);
+    r.set (ids::mod (0, 1, ids::Slot::source), 2); r.set (ids::mod (0, 1, ids::Slot::destination), 1); r.set (ids::mod (0, 1, ids::Slot::amount), -0.1f);
+    MessageManager::getInstance()->runDispatchLoopUntil (300);
+    const auto enabled = [&] (const String& id) { std::function<bool (Component&)> find = [&] (Component& c) { if (c.getComponentID() == id && c.isShowing()) return c.isEnabled(); for (auto* k : c.getChildren()) if (find (*k)) return true; return false; }; return find (*e); };
+    check (enabled (ids::link (0, 0, true)) && ! enabled (ids::link (0, 1, true)), "amounts are active only for connections in use");
+    if (shots != File())
+        for (int i = 0; i < e->getNumPages(); ++i)
+        {
+            e->showLayer (0); e->showPage (i); MessageManager::getInstance()->runDispatchLoopUntil (120);
+            const auto f = shots.getChildFile ("page" + String (i + 1) + ".png"); f.deleteFile();
+            FileOutputStream out (f); PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds()), out);
+            if (i == 0)
+            {
+                e->showLayer (1); MessageManager::getInstance()->runDispatchLoopUntil (120);
+                const auto b = shots.getChildFile ("layerB.png"); b.deleteFile(); FileOutputStream o (b); PNGImageFormat().writeImageToStream (e->createComponentSnapshot (e->getLocalBounds()), o);
+            }
+        }
+}
+
+void testSpeed()
+{
+    section ("Performance (one core, 48 kHz, 256-sample buffer, 16 notes)");
+    struct Case { const char* name; int oscs, unison, link; bool shaper; double limit; };
+    for (const auto& c : { Case { "one oscillator", 1, 1, 0, false, 10 }, Case { "three oscillators", 3, 1, 0, false, 15 }, Case { "three oscillators, unison 8", 3, 8, 0, false, 50 },
+                           Case { "PM routing", 3, 1, 2, false, 50 }, Case { "cross modulation", 3, 1, 5, false, 70 }, Case { "unison 8, PM, shapers (budget limits)", 3, 8, 2, true, 60 },
+                           Case { "unison 8, cross, shapers (worst case)", 3, 8, 5, true, 70 } })
+    {
+        Rig r (48000, 256); MidiBuffer m; r.set (ids::sustain, 1);
+        for (int i = 0; i < 16; ++i) m.addEvent (MidiMessage::noteOn (1, 36 + i * 3, 1.0f), 0);
+        for (int o = 0; o < 3; ++o)
+        {
+            r.set (ids::osc (0, o, penta::osc::level), o < c.oscs ? 0.7f : 0.0f); r.set (ids::osc (0, o, penta::osc::wave), 3); r.set (ids::osc (0, o, penta::osc::unison), (float) c.unison);
+            r.set (ids::osc (0, o, penta::osc::shaper), c.shaper ? 2.0f : 0.0f); r.set (ids::link (0, o, false), (float) c.link);
+        }
+        r.run (4800, m);
+        const auto t0 = Time::getMillisecondCounterHiRes(); r.run (48000 * 3);
+        const double load = (Time::getMillisecondCounterHiRes() - t0) / 30.0;
+        check (load < c.limit, String (c.name) + ": " + String (load, 1) + " % of real time");
+    }
+}
+}
+
+int main (int argc, char** argv)
+{
+    ScopedJuceInitialiser_GUI gui;
+    testTuning(); testAliasing(); testNonlinearAliasing(); testBlockSizes(); testBlockSizesRich(); testNotes(); testLayers(); testModulation(); testClicks(); testStructure(); testPhase1(); testStability(); testRealtime();
+    testParameters(); testState(); testEditor (argc > 1 ? File::getCurrentWorkingDirectory().getChildFile (argv[1]) : File()); testSpeed();
+    std::cout << "\n" << checks - failures << " of " << checks << " checks passed" << std::endl;
+    return failures == 0 ? 0 : 1;
+}

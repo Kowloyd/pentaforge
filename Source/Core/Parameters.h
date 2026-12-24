@@ -1,0 +1,56 @@
+#pragma once
+#include <array>
+#include "Constants.h"
+
+/** The parameter set as plain data. IDs built from these names are written into every saved
+    project: never rename or reuse one, and append rather than reorder choices. */
+namespace penta
+{
+namespace osc
+{
+enum { wave, octave, semi, fine, phase, width, level, pan,
+       sub, noise, unison, detune, spread, drift, shaper, drive, output, count };
+constexpr const char* names[count] { "wave", "octave", "semi", "fine", "phase", "va_width", "level", "pan",
+       "va_sub", "va_noise", "unison", "detune", "spread", "va_drift", "va_shaper", "va_drive", "output" };
+}
+namespace flt { enum { mode, cutoff, resonance, keyTrack, count };
+constexpr const char* names[count] { "mode", "cutoff", "resonance", "keytrack" }; }
+
+namespace env { enum { attack, decay, sustain, release, count };
+constexpr const char* names[count] { "attack", "decay", "sustain", "release" }; }
+
+namespace lfo { enum { shape, rate, retrigger, count };
+constexpr const char* names[count] { "shape", "rate", "retrigger" }; }
+
+namespace layer
+{
+enum { volume, pan, transpose, octave, detune, keyLow, keyHigh, velocityLow, velocityHigh, channel, count };
+constexpr const char* names[count] { "volume", "pan", "transpose", "octave", "detune", "key_low", "key_high", "vel_low", "vel_high", "channel" };
+}
+namespace global
+{
+enum { volume, tuning, bendRange, polyphony, bypass, mode, voicesA, balance, count };
+constexpr const char* names[count] { "volume", "tuning", "bend_range", "polyphony", "bypass", "layer_mode", "voices_a", "layer_balance" };
+}
+
+/** One layer's parameters in their real units. Choices are stored as their index. */
+struct LayerValues
+{
+    float osc[kNumOscs][osc::count];
+    float linkMode[kNumLinks], linkAmount[kNumLinks];
+    float filter[flt::count];
+    float ampEnv[env::count], velocity;
+    float modEnv[env::count];
+    float lfo[lfo::count];
+    float modSource[kNumModSlots], modDestination[kNumModSlots], modAmount[kNumModSlots];
+    float layer[layer::count];
+};
+
+struct ParameterValues
+{
+    LayerValues layers[kNumLayers];
+    float global[global::count];
+    bool dual() const noexcept     { return global[global::mode] > 0.5f; }
+    bool bypassed() const noexcept { return global[global::bypass] > 0.5f; }
+};
+}

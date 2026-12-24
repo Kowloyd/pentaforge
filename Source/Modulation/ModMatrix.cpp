@@ -1,0 +1,97 @@
+#include "ModMatrix.h"
+
+namespace penta::mod
+{
+using juce::String;
+namespace
+{
+struct Destination { const char* name; int item; float scale; bool curved; };
+
+constexpr int kAllPitch = -1, kNone = -2;
+
+// Saved projects store positions in this list: only ever append.
+constexpr Destination kPerOsc[] {
+    { "Pitch", fr::pitch, 24.0f, true }, { "Width", fr::width, 0.5f, false }, { "Level", fr::level, 1.0f, false },
+    { "Pan", fr::pan, 1.0f, false }, { "Sub", fr::sub, 1.0f, false }, { "Noise", fr::noise, 1.0f, false },
+    { "Detune", fr::detune, 1.0f, false }, { "Spread", fr::spread, 1.0f, false },
+    { "Drift", fr::drift, 1.0f, false }, { "Drive", fr::drive, 1.0f, false } };
+static_assert (std::size (kPerOsc) == fr::oscItems);
+
+struct Table
+{
+    juce::StringArray names;
+    std::vector<Destination> items;
+
+    void add (const String& name, Destination d) { names.add (name); items.push_back (d); }
+
+    Table()
+    {
+        add ("None", { "", kNone, 0.0f, false });
+        add ("Pitch, all oscillators", { "", kAllPitch, 24.0f, true });
+        add ("Filter cutoff", { "", fr::cutoff, 6.0f, false });
+        add ("Filter resonance", { "", fr::resonance, 1.0f, false });
+        add ("Layer volume", { "", fr::volume, 1.0f, false });
+        add ("Layer pan", { "", fr::layerPan, 1.0f, false });
+        for (int k = 0; k < kNumLinks; ++k)
+            add ("Link " + String (kLinks[k].from + 1) + " > " + String (kLinks[k].to + 1), { "", fr::link + k, 1.0f, false });
+        for (int o = 0; o < kNumOscs; ++o)
+            for (auto d : kPerOsc)
+            {
+                const auto name = "Osc " + String (o + 1) + " " + String (d.name).toLowerCase();
+                d.item = fr::oscItem (o, d.item);
+                add (name, d);
+            }
+    }
+};
+const Table& table() { static const Table t; return t; }
+
+void clampFrame (Frame& f) noexcept
+{
+    const auto unit = [&f] (int i) { f[(size_t) i] = juce::jlimit (0.0f, 1.0f, f[(size_t) i]); };
+    const auto side = [&f] (int i) { f[(size_t) i] = juce::jlimit (-1.0f, 1.0f, f[(size_t) i]); };
+    for (int o = 0; o < kNumOscs; ++o)
+    {
+        auto& width = f[(size_t) fr::oscItem (o, fr::width)];
+        width = juce::jlimit (0.05f, 0.95f, width);
+        side (fr::oscItem (o, fr::pan));
+        for (int i : { fr::level, fr::sub, fr::noise, fr::detune, fr::spread, fr::drift, fr::drive }) unit (fr::oscItem (o, i));
+    }
+    for (int k = 0; k < kNumLinks; ++k) unit (fr::link + k);
+    unit (fr::resonance);
+    side (fr::layerPan);
+    f[fr::cutoff] = juce::jlimit (4.0f, 14.4f, f[fr::cutoff]);
+    f[fr::volume] = juce::jlimit (0.0f, 2.0f, f[fr::volume]);
+}
+}
+
+const juce::StringArray& sourceNames()
+{
+    static const juce::StringArray names { "None", "Mod envelope", "LFO 1", "Velocity", "Key", "Mod wheel", "Aftertouch", "Pitch bend", "Random per note" };
+    jassert (names.size() == sourceCount);
+    return names;
+}
+const juce::StringArray& destinationNames() { return table().names; }
+int numDestinations() { return table().names.size(); }
+
+void apply (const LayerValues& v, const Sources& sources, Frame& f) noexcept
+{
+    const auto& items = table().items;
+    bool any = false;
+    for (int s = 0; s < kNumModSlots; ++s)
+    {
+        const auto source = static_cast<size_t> (v.modSource[s]);
+        const auto& d = items[static_cast<size_t> (v.modDestination[s])];
+        const float amount = v.modAmount[s];
+        if (source == none || d.item == kNone || juce::exactlyEqual (amount, 0.0f)) continue;
+
+        // Pitch amounts are curved: fine control near the centre, two octaves at the end.
+        const float value = sources[source] * d.scale * (d.curved ? amount * std::abs (amount) : amount);
+        if (d.item == kAllPitch)
+            for (int o = 0; o < kNumOscs; ++o) f[(size_t) fr::oscItem (o, fr::pitch)] += value;
+        else
+            f[(size_t) d.item] += value;
+        any = true;
+    }
+    if (any) clampFrame (f);
+}
+}

@@ -1,0 +1,77 @@
+#pragma once
+#include "Controls.h"
+#include "../Core/ParameterManager.h"
+#include "../Utilities/AudioToGui.h"
+
+namespace penta
+{
+/** Base for graphs of the current settings: repaints only when a value has changed. */
+class ParameterDisplay : public juce::Component, private juce::Timer
+{
+public:
+    ParameterDisplay (State&, int layer);
+
+protected:
+    void paint (juce::Graphics&) final;
+    virtual void draw (juce::Graphics&, juce::Rectangle<float>, const LayerValues&) = 0;
+
+private:
+    void timerCallback() override;
+    ParameterManager parameters;
+    ParameterValues now {}, last {};
+    int layer;
+};
+
+/** An oscillator's basic cycle after its waveshaper, made with the engine's own functions. */
+class WaveformDisplay final : public ParameterDisplay
+{
+public:
+    WaveformDisplay (State& s, int l, int oscillator) : ParameterDisplay (s, l), index (oscillator) {}
+private:
+    void draw (juce::Graphics&, juce::Rectangle<float>, const LayerValues&) override;
+    int index;
+};
+
+/** The filter's gain curve, calculated from its real coefficients. */
+class FilterDisplay final : public ParameterDisplay
+{
+public:
+    using ParameterDisplay::ParameterDisplay;
+private:
+    void draw (juce::Graphics&, juce::Rectangle<float>, const LayerValues&) override;
+};
+
+/** An envelope, produced by running the real one. */
+class EnvelopeDisplay final : public ParameterDisplay
+{
+public:
+    enum class Which { amp, mod };
+    EnvelopeDisplay (State& s, int l, Which w) : ParameterDisplay (s, l), which (w) {}
+private:
+    void draw (juce::Graphics&, juce::Rectangle<float>, const LayerValues&) override;
+    Which which;
+};
+
+/** Four cycles of the LFO shape. */
+class LfoDisplay final : public ParameterDisplay
+{
+public:
+    using ParameterDisplay::ParameterDisplay;
+private:
+    void draw (juce::Graphics&, juce::Rectangle<float>, const LayerValues&) override;
+};
+
+/** Live output waveform and stereo peak meter. */
+class ScopeDisplay final : public juce::Component, private juce::Timer
+{
+public:
+    explicit ScopeDisplay (AudioToGui&);
+    void paint (juce::Graphics&) override;
+
+private:
+    void timerCallback() override;
+    AudioToGui& source;
+    std::array<float, 2048> samples {};
+    std::array<float, 2> level {};
+};
+}

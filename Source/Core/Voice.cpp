@@ -1,0 +1,347 @@
+#include "Voice.h"
+#include "../Modulation/Lfo.h"
+
+namespace penta
+{
+namespace
+{
+int asInt (float v) noexcept { return static_cast<int> (v + (v < 0.0f ? -0.5f : 0.5f)); }
+float lerp (float a, float b, float t) noexcept { return a + (b - a) * t; }
+}
+
+bool Voice::Structure::operator== (const Structure& o) const noexcept
+{
+    return filterMode == o.filterMode && oversampling == o.oversampling
+        && std::equal (linkMode, linkMode + kNumLinks, o.linkMode) && std::equal (shaper, shaper + kNumOscs, o.shaper)
+        && std::equal (unison, unison + kNumOscs, o.unison) && std::equal (output, output + kNumOscs, o.output);
+}
+
+Voice::Voice()
+{
+    for (auto& e : engines) e = createEngine (EngineType::virtualAnalog);
+}
+
+void Voice::prepare (double rate)
+{
+    sampleRate = rate;
+    fadeStep = static_cast<float> (1.0 / (0.003 * rate));
+    dipStep = static_cast<float> (1.0 / (0.002 * rate));
+    for (auto& e : engines) e->prepare (rate);
+    Decimator::warmUp();
+    amp.prepare (rate);
+    modEnvelope.prepare (rate);
+    reset();
+}
+
+void Voice::reset() noexcept
+{
+    amp.reset();
+    modEnvelope.reset();
+    pending = {};
+    fade = dip = 1.0f;
+    held = sustained = false;
+    load = 0;
+}
+
+void Voice::start (const Note& n, juce::uint32 newOrder) noexcept
+{
+    current = n;
+    pending = { true, false };
+    order = newOrder;
+    held = true;
+    sustained = false;
+}
+
+void Voice::noteOff() noexcept
+{
+    held = sustained = false;
+    if (pending.waiting) { pending.released = true; return; }
+    amp.noteOff();
+    modEnvelope.noteOff();
+}
+
+Voice::Structure Voice::wanted (const LayerValues& v) const noexcept
+{
+    Structure s;
+    s.filterMode = asInt (v.filter[flt::mode]);
+    bool nonlinear = false;
+    for (int k = 0; k < kNumLinks; ++k)
+    {
+        s.linkMode[k] = asInt (v.linkMode[k]);
+        nonlinear = nonlinear || s.linkMode[k] != 0;
+    }
+    for (int o = 0; o < kNumOscs; ++o)
+    {
+        s.shaper[o] = asInt (v.osc[o][osc::shaper]);
+        s.unison[o] = asInt (v.osc[o][osc::unison]);
+        s.output[o] = asInt (v.osc[o][osc::output]);
+        nonlinear = nonlinear || s.shaper[o] != 0;
+    }
+    // Only processes that create new partials need oversampling.
+    if (nonlinear) s.oversampling = sampleRate < 60000.0 ? 4 : sampleRate < 120000.0 ? 2 : 1;
+    return s;
+}
+
+void Voice::adopt (const Structure& s, int budget) noexcept
+{
+    active = requested = s;
+    load = 0;
+    int left = budget;
+    for (int o = 0; o < kNumOscs; ++o)
+    {
+        // Share what is left evenly between the remaining oscillators; one copy is always allowed.
+        const int share = left / ((kNumOscs - o) * s.oversampling);
+        granted[o] = juce::jlimit (1, s.unison[o], share);
+        left -= granted[o] * s.oversampling;
+        load += granted[o] * s.oversampling;
+    }
+    filterLeft.reset();
+    filterRight.reset();
+    for (auto& d : busDecimators) d.reset();
+    for (auto& c : crossFeedback) c.fill (0.0f);
+    settling = s.oversampling > 1 ? Decimator::kSettleSamples : 0;
+}
+
+void Voice::begin (const VoiceBlock& b) noexcept
+{
+    const bool releaseNow = pending.released;
+    pending = {};
+    sounding = current;
+    fade = dip = 1.0f;
+    polyPressure = 0.0f;
+    const auto& layer = b.layers[sounding.layer];
+    adopt (wanted (*layer.values), b.unisonBudget);
+
+    juce::uint32 h = order * 2654435761u;
+    h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+    randomValue = static_cast<float> (h) * (2.0f / 4294967295.0f) - 1.0f;
+    lfoCycles = 0.0;
+
+    amp.reset();
+    amp.noteOn();
+    modEnvelope.reset();
+    modEnvelope.noteOn();
+    if (releaseNow) { amp.noteOff(); modEnvelope.noteOff(); }
+    for (int o = 0; o < kNumOscs; ++o)
+        engines[(size_t) o]->noteOn (layer.values->osc[o][osc::phase], order * 3u + static_cast<unsigned> (o) + 1u);
+    frame = evaluate (layer.start, layer, b, false);
+}
+
+Frame Voice::evaluate (const Frame& layerFrame, const LayerContext& layer, const VoiceBlock& b, bool atEnd) noexcept
+{
+    const auto& v = *layer.values;
+    const auto& ch = b.channels[sounding.channel - 1];
+    const bool perNote = v.lfo[lfo::retrigger] > 0.5f;
+    const double cycles = perNote ? lfoCycles : atEnd ? layer.lfoEnd : layer.lfoStart;
+
+    mod::Sources s;
+    s[mod::none] = 0.0f;
+    s[mod::envelope2] = modEnvelope.getLevel();
+    s[mod::lfo1] = lfoValue (static_cast<LfoShape> (asInt (v.lfo[lfo::shape])), cycles, perNote ? order : 77u + static_cast<juce::uint32> (sounding.layer));
+    s[mod::velocity] = sounding.velocity;
+    s[mod::key] = static_cast<float> (sounding.key - 60) / 60.0f;
+    s[mod::modWheel] = atEnd ? ch.wheelEnd : ch.wheelStart;
+    s[mod::aftertouch] = juce::jmax (atEnd ? ch.pressureEnd : ch.pressureStart, polyPressure);
+    s[mod::pitchBend] = atEnd ? ch.bendEnd : ch.bendStart;
+    s[mod::random] = randomValue;
+
+    Frame f = layerFrame;
+    mod::apply (v, s, f);
+    const float played = static_cast<float> (sounding.key - 69) + s[mod::pitchBend] * b.bendRange;
+    for (int o = 0; o < kNumOscs; ++o) f[(size_t) fr::oscItem (o, fr::pitch)] += played;
+    return f;
+}
+
+void Voice::render (const VoiceBlock& b) noexcept
+{
+    int done = 0;
+    if (pending.waiting)
+    {
+        if (amp.isActive()) // stolen: finish the fade, then start the new note mid-chunk
+        {
+            const int left = juce::jmax (1, static_cast<int> (std::ceil (fade / fadeStep)));
+            done = juce::jmin (left, b.numSamples);
+            const float target = done == left ? 0.0f : fade - fadeStep * static_cast<float> (done);
+            renderPart (b, 0, done, fade, target);
+            fade = target;
+            if (fade > 0.0f) return;
+        }
+        begin (b);
+    }
+    if (done < b.numSamples && amp.isActive())
+        renderPart (b, done, b.numSamples - done, 1.0f, 1.0f);
+}
+
+void Voice::renderPart (const VoiceBlock& b, int offset, int n, float fade0, float fade1) noexcept
+{
+    const auto& layer = b.layers[sounding.layer];
+    const auto& v = *layer.values;
+
+    // A change of structure waits until the dip has reached silence.
+    requested = wanted (v);
+    const bool changing = ! (requested == active);
+    if (changing && dip <= 0.0f) adopt (requested, b.unisonBudget);
+    const float dipDirection = requested == active ? dipStep : -dipStep;
+
+    // Control sources move to the end of this stretch, then the modulated frame follows.
+    amp.update ({ v.ampEnv[env::attack], v.ampEnv[env::decay], v.ampEnv[env::sustain], v.ampEnv[env::release] });
+    modEnvelope.update ({ v.modEnv[env::attack], v.modEnv[env::decay], v.modEnv[env::sustain], v.modEnv[env::release] });
+    for (int i = 0; i < n; ++i) modEnvelope.next();
+    lfoCycles += v.lfo[lfo::rate] * n / sampleRate;
+
+    const Frame from = frame;
+    frame = evaluate (layer.end, layer, b, true);
+    renderOscillators (b, v, from, frame, n);
+
+    const auto mode = static_cast<FilterMode> (active.filterMode);
+    const auto design = [&] (const Frame& f)
+    {
+        const float octaves = f[fr::cutoff] + f[fr::keyTrack] * static_cast<float> (sounding.key - 60) / 12.0f;
+        return StateVariableFilter::design (std::exp2 (octaves), f[fr::resonance], mode, sampleRate);
+    };
+    auto c = design (from);
+    const auto target = design (frame);
+    const float step = 1.0f / static_cast<float> (n);
+    const float dg = (target.g - c.g) * step, dk = (target.k1 - c.k1) * step;
+
+    const float base = kVoiceGain * (1.0f - v.velocity * (1.0f - sounding.velocity * sounding.velocity));
+    const auto side = [] (const Frame& f, float sign) { return f[fr::volume] * juce::jmin (1.0f, 1.0f + sign * f[fr::layerPan]); };
+    const float l0 = side (from, -1.0f), l1 = side (frame, -1.0f), r0 = side (from, 1.0f), r1 = side (frame, 1.0f);
+
+    for (int i = 0; i < n; ++i)
+    {
+        const float t = static_cast<float> (i + 1) * step;
+        c.g += dg;
+        c.k1 += dk;
+        float left = filterLeft.process (busL[0][i], c, mode);
+        float right = filterRight.process (busR[0][i], c, mode);
+        if (busUsed[1]) { left += busL[1][i]; right += busR[1][i]; }
+        if (settling > 0) { --settling; continue; } // silent, envelope waiting, until the decimators are full
+        dip = juce::jlimit (0.0f, 1.0f, dip + dipDirection);
+        const float gain = base * amp.next() * lerp (fade0, fade1, t) * dip;
+        b.left[offset + i] += left * gain * lerp (l0, l1, t);
+        b.right[offset + i] += right * gain * lerp (r0, r1, t);
+    }
+}
+
+void Voice::renderOscillators (const VoiceBlock& b, const LayerValues& v, const Frame& from, const Frame& to, int count) noexcept
+{
+    const int os = active.oversampling, n = count * os;
+    const float step = 1.0f / static_cast<float> (n);
+    const auto item = [] (const Frame& f, int o, int i) { return f[(size_t) fr::oscItem (o, i)]; };
+
+    // An oscillator runs if it is heard, or if it drives one that is.
+    bool needed[kNumOscs], cross = false;
+    for (int o = 0; o < kNumOscs; ++o) needed[o] = item (from, o, fr::level) > 0.0f || item (to, o, fr::level) > 0.0f;
+    for (int pass = 0; pass < 2; ++pass)
+        for (int k = 0; k < kNumLinks; ++k)
+        {
+            if (active.linkMode[k] == 0) continue;
+            const bool crossed = static_cast<LinkMode> (active.linkMode[k]) == LinkMode::cross;
+            if (needed[kLinks[k].to]) { needed[kLinks[k].from] = true; cross = cross || crossed; }
+            if (crossed && needed[kLinks[k].from]) { needed[kLinks[k].to] = true; cross = true; }
+        }
+
+    for (int o = 0; o < kNumOscs; ++o)
+    {
+        if (! needed[o]) continue;
+        const auto settings = [&] (const Frame& f)
+        {
+            OscillatorFrame s;
+            s.increment = juce::jlimit (1.0e-6, 0.45, b.tuning * std::exp2 (item (f, o, fr::pitch) / 12.0) / sampleRate) / os;
+            s.detune = item (f, o, fr::detune); s.spread = item (f, o, fr::spread); s.width = item (f, o, fr::width);
+            s.sub = item (f, o, fr::sub);       s.noise = item (f, o, fr::noise);   s.drift = item (f, o, fr::drift);
+            s.drive = item (f, o, fr::drive);
+            return s;
+        };
+        engines[(size_t) o]->beginBlock ({ settings (from), settings (to), asInt (v.osc[o][osc::wave]), active.shaper[o], granted[o], os, n });
+    }
+
+    // Links run in oscillator order. Only cross modulation has a loop, so only it is cut into
+    // short pieces: its return path is kCrossDelay rendered samples late (about 0.02 ms).
+    float phaseIn[kMaxOver], frequencyIn[kMaxOver];
+    for (int pos = 0, stride = 0; pos < n; pos += stride)
+    {
+        stride = cross ? juce::jmin (kCrossDelay, n - pos) : n;
+        for (int o = 0; o < kNumOscs; ++o)
+        {
+            if (! needed[o]) continue;
+            OscillatorInputs in;
+            for (int k = 0; k < kNumLinks; ++k)
+            {
+                const auto mode = static_cast<LinkMode> (active.linkMode[k]);
+                const auto amount = [&] (int i) { const float a = lerp (from[(size_t) (fr::link + k)], to[(size_t) (fr::link + k)], static_cast<float> (pos + i + 1) * step); return a * a; };
+                const auto accumulate = [&] (const float*& slot, float* buffer, auto value)
+                {
+                    if (slot == nullptr) { std::fill_n (buffer, stride, 0.0f); slot = buffer; }
+                    for (int i = 0; i < stride; ++i) buffer[i] += value (i);
+                };
+                if (kLinks[k].from == o && mode == LinkMode::cross) // the return path, one sample late
+                    accumulate (in.phase, phaseIn, [&] (int i) { return 0.5f * amount (i) * crossFeedback[k][(size_t) i]; });
+                if (kLinks[k].to != o || mode == LinkMode::off) continue;
+
+                const int s = kLinks[k].from;
+                const auto driver = [&] (int i) { return 0.5f * (oscL[s][pos + i] + oscR[s][pos + i]); };
+                if (mode == LinkMode::pm)    accumulate (in.phase, phaseIn, [&] (int i) { return amount (i) * driver (i); });
+                if (mode == LinkMode::cross) accumulate (in.phase, phaseIn, [&] (int i) { return 0.5f * amount (i) * driver (i); });
+                if (mode == LinkMode::fm)    accumulate (in.frequency, frequencyIn, [&] (int i) { return 6.0f * amount (i) * driver (i); });
+                if (mode == LinkMode::sync)  in.sync = syncs[s] + pos;
+            }
+
+            bool drivesSync = false;
+            for (int k = 0; k < kNumLinks; ++k)
+                drivesSync = drivesSync || (kLinks[k].from == o && static_cast<LinkMode> (active.linkMode[k]) == LinkMode::sync);
+            engines[(size_t) o]->process (in, oscL[o] + pos, oscR[o] + pos, drivesSync ? syncs[o] + pos : nullptr, stride);
+
+            for (int k = 0; k < kNumLinks; ++k)
+            {
+                if (kLinks[k].to != o) continue;
+                const auto mode = static_cast<LinkMode> (active.linkMode[k]);
+                if (mode == LinkMode::ring)
+                    for (int i = pos; i < pos + stride; ++i)
+                    {
+                        const int s = kLinks[k].from;
+                        const float a = lerp (from[(size_t) (fr::link + k)], to[(size_t) (fr::link + k)], static_cast<float> (i + 1) * step);
+                        const float m = 1.0f - a + a * 0.5f * (oscL[s][i] + oscR[s][i]);
+                        oscL[o][i] *= m;
+                        oscR[o][i] *= m;
+                    }
+                if (mode == LinkMode::cross)
+                    for (int i = 0; i < stride; ++i) crossFeedback[k][(size_t) i] = 0.5f * (oscL[o][pos + i] + oscR[o][pos + i]);
+            }
+        }
+    }
+
+    for (int bus = 0; bus < 2; ++bus)
+    {
+        busUsed[bus] = bus == 0;
+        for (int o = 0; o < kNumOscs; ++o) busUsed[bus] = busUsed[bus] || active.output[o] == bus;
+        if (! busUsed[bus]) continue;
+        std::fill_n (busL[bus], n, 0.0f);
+        std::fill_n (busR[bus], n, 0.0f);
+    }
+    for (int o = 0; o < kNumOscs; ++o)
+    {
+        const float level0 = item (from, o, fr::level), level1 = item (to, o, fr::level);
+        if (level0 <= 0.0f && level1 <= 0.0f) continue;
+        const auto angle = [&] (const Frame& f) { return (item (f, o, fr::pan) + 1.0f) * juce::MathConstants<float>::pi * 0.25f; }; // equal power
+        const float a0 = angle (from), a1 = angle (to);
+        const float l0 = level0 * std::cos (a0), l1 = level1 * std::cos (a1), r0 = level0 * std::sin (a0), r1 = level1 * std::sin (a1);
+        auto* left = busL[active.output[o]];
+        auto* right = busR[active.output[o]];
+        for (int i = 0; i < n; ++i)
+        {
+            const float t = static_cast<float> (i + 1) * step;
+            left[i] += oscL[o][i] * lerp (l0, l1, t);
+            right[i] += oscR[o][i] * lerp (r0, r1, t);
+        }
+    }
+    if (os > 1)
+        for (int bus = 0; bus < 2; ++bus)
+            if (busUsed[bus])
+            {
+                busDecimators[bus * 2].process (busL[bus], count, os);
+                busDecimators[bus * 2 + 1].process (busR[bus], count, os);
+            }
+}
+}
