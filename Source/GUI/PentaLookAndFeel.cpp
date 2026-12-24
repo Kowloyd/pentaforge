@@ -70,8 +70,18 @@ void PentaLookAndFeel::drawRotarySlider (Graphics& g, int x, int y, int w, int h
     g.drawLine (Line<float> (c.getPointOnCircumference (body * 0.45f, angle), c.getPointOnCircumference (body - 3.0f, angle)), 3.0f);
 }
 
-void PentaLookAndFeel::drawLinearSlider (Graphics& g, int x, int y, int w, int h, float pos, float, float, Slider::SliderStyle, Slider& s)
+void PentaLookAndFeel::drawLinearSlider (Graphics& g, int x, int y, int w, int h, float pos, float, float, Slider::SliderStyle style, Slider& s)
 {
+    if (style == Slider::LinearBar) // carries its text inside, so it is a filled bar without a handle
+    {
+        const auto area = Rectangle<int> (x, y, w, h).toFloat();
+        const float middle = s.getMinimum() < 0.0 ? area.getX() + area.getWidth() * static_cast<float> (s.valueToProportionOfLength (0.0)) : area.getX();
+        g.setColour (colours::well);
+        g.fillRect (area);
+        g.setColour (s.findColour (accentDarkId, true).withMultipliedAlpha (s.isEnabled() ? 1.0f : 0.3f));
+        g.fillRect (Rectangle<float>::leftTopRightBottom (jmin (middle, pos), area.getY(), jmax (middle, pos), area.getBottom()));
+        return;
+    }
     const float cy = static_cast<float> (y) + static_cast<float> (h) * 0.5f, x0 = static_cast<float> (x), x1 = static_cast<float> (x + w);
     const float from = s.getMinimum() < 0.0 ? 0.5f * (x0 + x1) : x0;
     const float alpha = s.isEnabled() ? 1.0f : 0.3f;

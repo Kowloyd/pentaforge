@@ -1000,6 +1000,7 @@ int main (int argc, char** argv)
 {
     ScopedJuceInitialiser_GUI gui;
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "exchange") { testTableExchange (25, 1); return failures; } // for memory checkers
+    if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "pages") { const File f (File::getCurrentWorkingDirectory().getChildFile (argc > 1 ? argv[1] : ".")); testEditor (f); testGranularPage (f); return failures; } // quick pictures
     testTuning(); testAliasing(); testNonlinearAliasing(); testBlockSizes(); testBlockSizesRich(); testNotes(); testLayers(); testModulation(); testClicks(); testStructure(); testPhase1(); testPhase2(); testWavetableSound(); testTableExchange(); testWavetableTools(); testWavetablePage(); testWavetableState(); testGranularSound(); testSampleLibrary(); testResonator(); testGranularPage (argc > 1 ? File::getCurrentWorkingDirectory().getChildFile (argv[1]) : File()); testStability(); testRealtime();
     testParameters(); testState(); testEditor (argc > 1 ? File::getCurrentWorkingDirectory().getChildFile (argv[1]) : File()); testSpeed();
     std::cout << "\n" << checks - failures << " of " << checks << " checks passed" << std::endl;
