@@ -26,7 +26,7 @@ private:
         SampleButton sample;
         juce::TextButton edit { "EDIT" };
         Choice warp, frames, grainMode, grainSync, model, exciter;
-        juce::TextButton openResonator { "ALL RESONATOR SETTINGS" };
+        juce::TextButton openResonator { "ALL RESONATOR SETTINGS" }, openFm { "OPERATORS AND MATRIX" };
         juce::OwnedArray<Knob> knobs;
         juce::Label shaperTitle, outputTitle, warpTitle, framesTitle, grainModeTitle, grainSyncTitle, modelTitle, exciterTitle;
         EngineType shown = EngineType::virtualAnalog;

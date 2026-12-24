@@ -40,6 +40,7 @@ void PentaforgeProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& 
     synth.valuesChanged();
     synth.setTables (wavetables.acquire());
     synth.setSamples (samples.acquire());
+    synth.updatePatches (patches);
     double tempo = 120.0; // when the host does not say
     if (auto* transport = getPlayHead())
         if (const auto position = transport->getPosition())
@@ -113,6 +114,8 @@ void PentaforgeProcessor::getStateInformation (MemoryBlock& dest)
     tree.appendChild (wavetables.save(), nullptr);
     tree.removeChild (tree.getChildWithName (penta::SampleStore::kTreeType), nullptr);
     tree.appendChild (samples.save(), nullptr);
+    tree.removeChild (tree.getChildWithName (penta::FmPatchStore::kTreeType), nullptr);
+    tree.appendChild (patches.save(), nullptr);
     if (const auto xml = tree.createXml()) copyXmlToBinary (*xml, dest);
 }
 
@@ -131,6 +134,8 @@ void PentaforgeProcessor::setStateInformation (const void* data, int size)
     }
     tree.removeChild (tree.getChildWithName (penta::WavetableStore::kTreeType), nullptr); // held by the stores, not by the parameters
     tree.removeChild (tree.getChildWithName (penta::SampleStore::kTreeType), nullptr);
+    patches.load (tree.getChildWithName (penta::FmPatchStore::kTreeType));
+    tree.removeChild (tree.getChildWithName (penta::FmPatchStore::kTreeType), nullptr);
     state.replaceState (tree);
     undo.clear();
 }

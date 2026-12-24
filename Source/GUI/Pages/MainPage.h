@@ -23,6 +23,7 @@ private:
         TableChoice table;
         SampleButton sample;
         Choice resonator;
+        juce::TextButton fm { "MATRIX..." };
         Knob level;
         juce::Rectangle<int> area;
     };

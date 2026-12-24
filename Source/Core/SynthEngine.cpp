@@ -6,7 +6,7 @@ void SynthEngine::prepare (double rate)
 {
     sampleRate = rate;
     voices.prepare (rate);
-    for (int l = 0; l < kNumLayers; ++l) layers[l].values = &params.layers[l];
+    for (int l = 0; l < kNumLayers; ++l) { layers[l].values = &params.layers[l]; layers[l].patches = patches[l]; }
     reset();
 }
 
@@ -34,6 +34,15 @@ void SynthEngine::setTables (const WavetableStore::InUse& t) noexcept
 void SynthEngine::setSamples (const SampleStore::InUse& s) noexcept
 {
     for (int l = 0; l < kNumLayers; ++l) { layers[l].samples = s.now[l]; layers[l].previousSamples = s.previous[l]; }
+}
+
+void SynthEngine::updatePatches (const FmPatchStore& store) noexcept
+{
+    const int revision = store.getRevision(); // read first: a change during the copy is then picked up next time
+    if (revision == patchRevision) return;
+    patchRevision = revision;
+    for (int l = 0; l < kNumLayers; ++l)
+        for (int o = 0; o < kNumOscs; ++o) store.read (l, o, patches[l][o]);
 }
 
 void SynthEngine::noteOn (int key, int channel, float velocity, bool ignoreLayerChannel) noexcept
@@ -102,6 +111,9 @@ Frame SynthEngine::targetFor (int l) const noexcept
         set (fr::rsMaterial, p[osc::rsMaterial]);       set (fr::rsInharmonicity, p[osc::rsInharmonicity]);
         set (fr::rsDensity, p[osc::rsDensity]);         set (fr::rsSpread, p[osc::rsSpread]);
         set (fr::rsFeedback, p[osc::rsFeedback]);
+        set (fr::fmDepth, p[osc::fmDepth]);             set (fr::fmFeedback, p[osc::fmFeedback]);
+        set (fr::fmTime, std::log2 (p[osc::fmTime]));   set (fr::fmSpread, p[osc::fmSpread]);
+        for (int k = 0; k < kNumOperators; ++k) set (fr::fmLevel1 + k, p[osc::fmLevel1 + k]);
     }
     for (int k = 0; k < kNumLinks; ++k) f[(size_t) (fr::link + k)] = v.linkAmount[k];
     f[fr::cutoff] = std::log2 (v.filter[flt::cutoff]);

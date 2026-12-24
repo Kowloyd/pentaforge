@@ -1,6 +1,7 @@
 #include "Displays.h"
 #include "../Core/Constants.h"
 #include "../Engines/VirtualAnalog/VirtualAnalogEngine.h"
+#include "../Engines/FmMatrix/FmMatrixEngine.h"
 #include "../Engines/Resonator/ModalModel.h"
 #include "../Engines/Wavetable/WavetableEngine.h"
 #include "../Envelopes/Envelope.h"
@@ -137,6 +138,21 @@ void WaveformDisplay::draw (Graphics& g, Rectangle<float> r, const LayerValues& 
     const auto& p = v.osc[index];
     const auto wave = static_cast<Wave> (roundToInt (p[osc::wave]));
     const auto shaper = static_cast<Shaper> (roundToInt (p[osc::shaper]));
+    if (roundToInt (p[osc::engine]) == static_cast<int> (EngineType::fmMatrix))
+    {
+        OscillatorFrame::Fm settings;
+        settings.depth = p[osc::fmDepth];
+        settings.feedback = p[osc::fmFeedback];
+        for (int k = 0; k < kNumOperators; ++k) settings.level[k] = p[osc::fmLevel1 + k];
+        std::vector<float> cycles (1024);
+        const auto bank = tables.getBank (layer, index);
+        const auto map = samples.get (layer, index);
+        FmMatrixEngine::preview (patches.get (layer, index), settings, p[osc::position], bank.get(), map.get(), cycles.data(), static_cast<int> (cycles.size()));
+        float top = 1.0f;
+        for (float x : cycles) top = jmax (top, std::abs (x));
+        drawCurve (g, *this, r, false, [&] (float t) { return r.getCentreY() - cycles[jmin (cycles.size() - 1, static_cast<size_t> (t * 1024.0f))] / top * 0.45f * r.getHeight(); });
+        return;
+    }
     if (roundToInt (p[osc::engine]) == static_cast<int> (EngineType::resonator))
     {
         drawModes (g, r, p, findColour (accentId, true), findColour (accentBrightId, true), false);

@@ -7,7 +7,7 @@ using namespace juce;
 
 namespace
 {
-constexpr int kPhase1 = 1, kPhase2 = 2, kPhase3 = 3, kPhase4 = 4, kPhase5 = 5; // version hints: hosts sort by them, so each phase gets a higher one
+constexpr int kPhase1 = 1, kPhase2 = 2, kPhase3 = 3, kPhase4 = 4, kPhase5 = 5, kPhase6 = 6; // version hints: hosts sort by them, so each phase gets a higher one
 
 NormalisableRange<float> logRange (float lo, float hi)
 {
@@ -111,7 +111,7 @@ void addLayer (AudioProcessorValueTreeState::ParameterLayout& layout, int l)
             b.choice (id (osc::shaper), n ("Shaper"), { "Off", "Fold", "Saturate", "Clip" }, 0);
             b.real (id (osc::drive), n ("Drive"), unit, 0.3f, percent);
             b.choice (id (osc::output), n ("Output"), { "Filter", "Direct" }, 0);
-            b.choice (id (osc::engine), n ("Engine"), { "Virtual Analog", "Wavetable", "Granular", "Resonator" }, 0, kPhase3);
+            b.choice (id (osc::engine), n ("Engine"), { "Analog", "Wavetable", "Granular", "Resonator", "FM Matrix" }, 0, kPhase3);
             b.real (id (osc::position), n ("Position"), unit, 0.0f, percent, kPhase3);
             b.real (id (osc::spectrum), n ("Spectrum"), unit, 1.0f, percent, kPhase3);
             b.choice (id (osc::warpMode), n ("Warp"), { "Off", "Bend", "Formant" }, 0, kPhase3);
@@ -146,6 +146,12 @@ void addLayer (AudioProcessorValueTreeState::ParameterLayout& layout, int l)
             b.real (id (osc::rsDensity), n ("Modal Density"), unit, 0.4f, percent, kPhase5);
             b.real (id (osc::rsSpread), n ("Resonance Spread"), unit, 0.4f, percent, kPhase5);
             b.real (id (osc::rsFeedback), n ("Resonator Feedback"), unit, 0.0f, percent, kPhase5);
+            b.real (id (osc::fmDepth), n ("FM Depth"), { 0.0f, 2.0f }, 1.0f, percent, kPhase6);
+            b.real (id (osc::fmFeedback), n ("FM Feedback"), { 0.0f, 2.0f }, 1.0f, percent, kPhase6);
+            b.real (id (osc::fmTime), n ("FM Envelope Time"), logRange (0.1f, 10.0f), 1.0f, percent, kPhase6);
+            b.real (id (osc::fmSpread), n ("FM Spread"), unit, 0.0f, percent, kPhase6);
+            for (int k = 0; k < kNumOperators; ++k)
+                b.real (id (osc::fmLevel1 + k), n ("Operator ") + String (k + 1) + " Level", unit, 1.0f, percent, kPhase6);
         }));
 
     layout.add (makeGroup (prefix + "links", "Layer " + letter + " Routing", [&] (Builder b)

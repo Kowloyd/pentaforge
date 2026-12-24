@@ -22,10 +22,16 @@ struct OscillatorFrame
         float excitation = 0.7f, hardness = 0.6f, position = 0.3f, resonance = 1.0f, seconds = 3.0f, damping = 0.3f;
         float material = 0.7f, inharmonicity = 0.0f, density = 0.4f, spread = 0.4f, feedback = 0.0f;
     } resonator;
+    struct Fm
+    {
+        float depth = 1.0f, feedback = 1.0f, time = 1.0f, spread = 0.0f;
+        float level[kNumOperators] { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
+    } fm;
 };
 
 class WavetableBank;
 struct SampleMap;
+struct FmPatch;
 
 struct OscillatorBlock
 {
@@ -53,6 +59,10 @@ struct OscillatorBlock
     ResonatorModel resonatorModel = ResonatorModel::string;
     Exciter exciter = Exciter::strike;
     int* modesLeft = nullptr;     // shared by the whole instrument
+    // FM Matrix; it also uses table, samples and position
+    const FmPatch* patch = nullptr;
+    bool released = false;        // the key is up
+    float velocity = 1.0f;
 };
 
 /** Audio-rate connections from other oscillators. Null means not connected. */
@@ -83,8 +93,8 @@ public:
 };
 
 /** Only engines that exist are listed; later phases append, never reorder. */
-enum class EngineType { virtualAnalog, wavetable, granular, resonator };
-constexpr int kNumEngines = 4;
+enum class EngineType { virtualAnalog, wavetable, granular, resonator, fmMatrix };
+constexpr int kNumEngines = 5;
 
 std::unique_ptr<OscillatorEngine> createEngine (EngineType);
 }

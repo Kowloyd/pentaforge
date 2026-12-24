@@ -1,11 +1,11 @@
-# Pentaforge 0.5.0 (faza 5)
+# Pentaforge 0.6.0 (faza 6)
 
 Softverski sintisajzer za ličnu upotrebu: C++17, JUCE 9.0.7, CMake. Radno ime.
 
 ## Šta radi
 
 - **Dva sloja:** Single ili Dual, podjela 16 glasova, split po klavijaturi i jačini udarca, MIDI kanal, transpozicija i štimovanje po sloju
-- **Tri oscilatora po sloju**, svaki kao Virtual Analog (sine, triangle, saw, pulse), Wavetable, Granular ili Resonator; uz sve idu sub, šum, unison do 8 glasova, drift, wavefolder, saturacija i clip
+- **Tri oscilatora po sloju**, svaki kao Virtual Analog (sine, triangle, saw, pulse), Wavetable, Granular, Resonator ili FM Matrix; uz sve idu sub, šum, unison do 8 glasova, drift, wavefolder, saturacija i clip
 - **Wavetable:** 13 fabričkih tabela, pozicija sa glatkim prelazom ili koracima, ograničenje spektra, warp (Bend, Formant)
 - **Wavetable editor:** crtanje talasa, harmonici, kopiranje i morph frejmova, formule, smooth, normalize, 64/128/256 frejmova, 256 do 2048 uzoraka po frejmu
 - **Uvoz i izvoz:** WAV i AIFF, resinteza snimka prema njegovoj visini tona, WAV izvoz sa 2048 uzoraka po frejmu
@@ -13,10 +13,11 @@ Softverski sintisajzer za ličnu upotrebu: C++17, JUCE 9.0.7, CMake. Radno ime.
 - **Granular:** oblaci zrna ili običan sampler; istezanje bez promjene visine tona, freeze, reverse, nasumičnost, sinhronizacija sa tempom
 - **Sampleovi:** WAV i AIFF, pretraživač fajlova, zone po klavijaturi, petlje, rezanje na djelove, prepoznavanje osnovnog tona
 - **Resonator:** žica, šipka, ploča, membrana, zvono i slobodan model; udarac, trzaj, batić, šum ili gudalo; povratna sprega
+- **FM Matrix:** šest operatora sa sopstvenim odnosom, talasom, fazom i ADSR-om; svaki može modulisati svaki (PM, FM, AM, ring) i samog sebe; 10 gotovih rasporeda; tabela ili sample kao talas operatora
 - **Filter i ADSR** po sloju
-- **Modulacija:** drugi envelope, jedan LFO i 8 slotova po sloju, 8 izvora i 110 odredišta
+- **Modulacija:** drugi envelope, jedan LFO i 8 slotova po sloju, 8 izvora i 140 odredišta
 - MIDI: note, sustain pedala, pitch bend, mod wheel, aftertouch (kanalni i po noti)
-- 432 parametra, čuvanje u projektu, Undo/Redo, bypass, prozor od 50 % do 150 %
+- 492 parametra, čuvanje u projektu, Undo/Redo, bypass, prozor od 50 % do 150 %
 
 Projekti iz ranijih verzija otvaraju se i zvuče isto; uklonjen je samo nečujni DC pomak kod shapera. Sopstvene tabele se čuvaju u samom projektu.
 Sampleovi se ne čuvaju u projektu, već samo putanja do njih. Ako neki nedostaje, plugin to javlja i pamti podešavanja.
@@ -27,7 +28,7 @@ na macOS-u u `~/Library/Application Support`, na Linuxu u `~/.config`.
 
 ## Šta još ne postoji
 
-FM Matrix, ostali filteri, MPE, arpeggiator, sekvencer, efekti, randomize i preseti.
+Ostali filteri, MPE, arpeggiator, sekvencer, efekti, randomize i preseti.
 U interfejsu ih nema dok ne prorade. Raspored je u `Docs/ARHITEKTURA.md`.
 
 ## Kompajliranje

@@ -20,6 +20,8 @@ public:
     /** The tables for this block; they must stay valid until render() returns. */
     void setTables (const WavetableStore::InUse&) noexcept;
     void setSamples (const SampleStore::InUse&) noexcept;
+    /** Copies the FM patches if they have changed. */
+    void updatePatches (const FmPatchStore&) noexcept;
     void setTempo (double bpm) noexcept { voices.setTempo (juce::jlimit (20.0, 999.0, bpm)); }
 
     void handleMidi (const juce::MidiMessage&) noexcept;
@@ -36,6 +38,8 @@ private:
     double sampleRate = 44100.0;
     ParameterValues params {};
     LayerContext layers[kNumLayers];
+    FmPatch patches[kNumLayers][kNumOscs];
+    int patchRevision = -1;
     float volume = 0.0f, bypassGain = 1.0f;
     bool snap = true;
 };

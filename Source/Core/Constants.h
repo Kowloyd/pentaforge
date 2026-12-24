@@ -14,6 +14,7 @@ constexpr int kNumMidiChannels = 16;
 constexpr int kUnisonBudget = 240;    // oscillator copies x oversampling, for the whole instrument
 constexpr int kMaxGrains = 24;        // sounding at once in one oscillator of one voice
 constexpr int kGrainBudget = 384;     // grains x oversampling, for the whole instrument
+constexpr int kNumOperators = 6;
 constexpr int kMaxModes = 48;         // resonances in one oscillator of one voice
 constexpr int kModeBudget = 1536;     // modes x oversampling, for the whole instrument
 constexpr float kVoiceGain = 0.2f;    // headroom, so chords do not clip straight away
@@ -32,6 +33,8 @@ enum class GrainStereo { random, alternate };
 enum class GrainSync { off, quarter, eighth, eighthTriplet, sixteenth, sixteenthTriplet, thirtySecond };
 enum class ResonatorModel { string, bar, plate, membrane, bell, modal };
 enum class Exciter { strike, pluck, mallet, noise, bow, input };
+enum class FmWave { sine, triangle, saw, square, half, twice, wavetable, sample };
+enum class FmLink { pm, fm, am, ring };
 enum class LfoShape { sine, triangle, saw, square, sampleHold };
 
 /** Which oscillator drives which: link 0 is 1>2, link 1 is 2>3, link 2 is 1>3. */

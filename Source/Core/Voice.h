@@ -1,6 +1,7 @@
 #pragma once
 #include "Frame.h"
 #include "Parameters.h"
+#include "../Engines/FmMatrix/FmPatch.h"
 #include "../Engines/OscillatorEngine.h"
 #include "../Envelopes/Envelope.h"
 #include "../Filters/StateVariableFilter.h"
@@ -19,6 +20,7 @@ struct LayerContext
     const WavetableBank* const* previousTables = nullptr; // set in the block where a table was replaced
     const SampleMap* const* samples = nullptr;            // the same for the Granular engine
     const SampleMap* const* previousSamples = nullptr;
+    const FmPatch* patches = nullptr;                     // one per oscillator, for the FM Matrix engine
 };
 
 struct ChannelState

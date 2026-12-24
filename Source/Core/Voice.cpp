@@ -98,7 +98,7 @@ Voice::Structure Voice::wanted (const LayerValues& v) const noexcept
         if (static_cast<EngineType> (s.engine[o]) == EngineType::wavetable) s.warp[o] = asInt (v.osc[o][osc::warpMode]);
         if (static_cast<EngineType> (s.engine[o]) == EngineType::granular)  s.grainMode[o] = asInt (v.osc[o][osc::grMode]);
         if (static_cast<EngineType> (s.engine[o]) == EngineType::resonator) s.resonator[o] = asInt (v.osc[o][osc::rsModel]);
-        nonlinear = nonlinear || s.shaper[o] != 0 || s.warp[o] != 0;
+        nonlinear = nonlinear || s.shaper[o] != 0 || s.warp[o] != 0 || static_cast<EngineType> (s.engine[o]) == EngineType::fmMatrix;
     }
     // Only processes that create new partials need oversampling.
     if (nonlinear) s.oversampling = sampleRate < 60000.0 ? 4 : sampleRate < 120000.0 ? 2 : 1;
@@ -304,6 +304,9 @@ void Voice::renderOscillators (const VoiceBlock& b, const LayerContext& layer, c
             r.material = item (f, o, fr::rsMaterial);     r.inharmonicity = item (f, o, fr::rsInharmonicity);
             r.density = item (f, o, fr::rsDensity);       r.spread = item (f, o, fr::rsSpread);
             r.feedback = item (f, o, fr::rsFeedback);
+            s.fm.depth = item (f, o, fr::fmDepth);        s.fm.feedback = item (f, o, fr::fmFeedback);
+            s.fm.time = std::exp2 (item (f, o, fr::fmTime)); s.fm.spread = item (f, o, fr::fmSpread);
+            for (int k = 0; k < kNumOperators; ++k) s.fm.level[k] = item (f, o, fr::fmLevel1 + k);
             return s;
         };
         const auto& p = v.osc[o];
@@ -327,6 +330,9 @@ void Voice::renderOscillators (const VoiceBlock& b, const LayerContext& layer, c
         block.resonatorModel = static_cast<ResonatorModel> (active.resonator[o]);
         block.exciter = static_cast<Exciter> (asInt (p[osc::rsExciter]));
         block.modesLeft = b.modesLeft;
+        block.patch = layer.patches + o;
+        block.released = amp.isReleasing();
+        block.velocity = sounding.velocity;
         engine (o).beginBlock (block);
     }
 

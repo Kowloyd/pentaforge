@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "../GUI/Pages/FmPage.h"
 #include "../GUI/Pages/GranularPage.h"
 #include "../GUI/Pages/LayersPage.h"
 #include "../GUI/Pages/MainPage.h"
@@ -14,7 +15,7 @@ namespace colours = penta::colours;
 namespace { constexpr int kScales[] { 50, 60, 75, 90, 100, 110, 125, 150 }; }
 
 PentaforgeEditor::PentaforgeEditor (PentaforgeProcessor& p)
-    : AudioProcessorEditor (p), processor (p), context { p.wavetables, p.undo, p.toGui, p.samples, {}, {}, {} }, bypassAttachment (p.state, penta::ids::global (penta::global::bypass), bypass),
+    : AudioProcessorEditor (p), processor (p), context { p.wavetables, p.undo, p.toGui, p.samples, p.patches, {}, {}, {}, {} }, bypassAttachment (p.state, penta::ids::global (penta::global::bypass), bypass),
       keyboard (p.screenKeys, p.toGui)
 {
     setLookAndFeel (&look);
@@ -44,6 +45,13 @@ PentaforgeEditor::PentaforgeEditor (PentaforgeProcessor& p)
     {
         static_cast<penta::BothLayers<penta::ResonatorPage>*> (pages[resonatorIndex])->forLayer (layer).showOscillator (oscillator);
         showPage (resonatorIndex);
+    };
+    addLayerPage<penta::FmPage> ("FM", context);
+    const int fmIndex = pages.size() - 1;
+    context.editFm = [this, fmIndex] (int oscillator)
+    {
+        static_cast<penta::BothLayers<penta::FmPage>*> (pages[fmIndex])->forLayer (layer).showOscillator (oscillator);
+        showPage (fmIndex);
     };
     addLayerPage<penta::ModulationPage> ("MOD");
     addPage ("LAYERS", new penta::LayersPage (p.state));
@@ -78,8 +86,8 @@ PentaforgeEditor::PentaforgeEditor (PentaforgeProcessor& p)
         canvas.addAndMakeVisible (c);
 
     auto head = Rectangle<int> (kWidth, 70).reduced (18, 15);
-    head.removeFromLeft (176);
-    for (auto* t : tabs) t->setBounds (head.removeFromLeft (GlyphArrangement::getStringWidthInt (penta::font (17.0f, true), t->getButtonText()) + 20).withTrimmedRight (5));
+    head.removeFromLeft (170);
+    for (auto* t : tabs) t->setBounds (head.removeFromLeft (GlyphArrangement::getStringWidthInt (penta::font (17.0f, true), t->getButtonText()) + 17).withTrimmedRight (4));
     head.removeFromLeft (8);
     for (auto& b : layerButtons) b.setBounds (head.removeFromLeft (80).withTrimmedRight (5));
     scale.setBounds (head.removeFromRight (90));

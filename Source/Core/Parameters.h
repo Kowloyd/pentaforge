@@ -14,14 +14,16 @@ enum { wave, octave, semi, fine, phase, width, level, pan,
        grMode, grPosition, grSpeed, grFreeze, grReverse, grSize, grDensity, grSync, grPosRandom,
        grPitch, grPitchRandom, grWindow, grShape, grScatter, grSpread, grStereo,
        rsModel, rsExciter, rsExcitation, rsHardness, rsPosition, rsResonance, rsDecay, rsDamping, rsMaterial,
-       rsInharmonicity, rsDensity, rsSpread, rsFeedback, count };
+       rsInharmonicity, rsDensity, rsSpread, rsFeedback,
+       fmDepth, fmFeedback, fmTime, fmSpread, fmLevel1, fmLevel2, fmLevel3, fmLevel4, fmLevel5, fmLevel6, count };
 constexpr const char* names[count] { "wave", "octave", "semi", "fine", "phase", "va_width", "level", "pan",
        "va_sub", "va_noise", "unison", "detune", "spread", "va_drift", "va_shaper", "va_drive", "output",
        "engine", "wt_position", "wt_spectrum", "wt_warp", "wt_warp_amount", "wt_frames",
        "gr_mode", "gr_position", "gr_speed", "gr_freeze", "gr_reverse", "gr_size", "gr_density", "gr_sync", "gr_pos_random",
        "gr_pitch", "gr_pitch_random", "gr_window", "gr_shape", "gr_scatter", "gr_spread", "gr_stereo",
        "rs_model", "rs_exciter", "rs_excitation", "rs_hardness", "rs_position", "rs_resonance", "rs_decay", "rs_damping", "rs_material",
-       "rs_inharmonicity", "rs_density", "rs_spread", "rs_feedback" };
+       "rs_inharmonicity", "rs_density", "rs_spread", "rs_feedback",
+       "fm_depth", "fm_feedback", "fm_time", "fm_spread", "fm_level1", "fm_level2", "fm_level3", "fm_level4", "fm_level5", "fm_level6" };
 }
 namespace flt { enum { mode, cutoff, resonance, keyTrack, count };
 constexpr const char* names[count] { "mode", "cutoff", "resonance", "keytrack" }; }

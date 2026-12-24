@@ -54,7 +54,7 @@ Najveći rizik je broj izvora: 16 glasova x 3 oscilatora = 48, a kod FM Matrix e
 | 3 | Wavetable i editor | **Urađeno.** Stranica se pravi uz engine |
 | 4 | Granular i uvoz sampleova | **Urađeno.** |
 | 5 | Resonator | **Urađeno.** Dodata je i veza Feed |
-| 6 | FM Matrix | isto |
+| 6 | FM Matrix | **Urađeno.** Podešavanja operatora čuvaju se u projektu, van parametara |
 | 7 | Svi modeli filtera, 6 envelopa i 6 LFO-a po sloju, cijela matrica | Proširuje osnovu iz faze 2 |
 | 8 | MPE, arpeggiator, sekvencer | |
 | 9 | Efekti, randomize, preseti | |
@@ -89,6 +89,21 @@ Najveći rizik je broj izvora: 16 glasova x 3 oscilatora = 48, a kod FM Matrix e
 - Povratna sprega je ograničena: izlaz jednog oscilatora nikad ne prelazi dvostruki uobičajeni nivo.
 - Najviše 1536 modova za cijeli instrument (`kModeBudget`). Preko toga nove note dobijaju manje modova.
 - Mjesto udarca, Hardness i Excitation djeluju kad udarac nastane, a kod gudala i veze Feed stalno.
+
+## FM Matrix
+
+- `FmPatch` opisuje šest operatora i 6 x 6 veza. To je 132 broja po oscilatoru, pa nisu parametri za automatizaciju.
+  Čuvaju se u projektu i imaju Undo. Parametri su Depth, Feedback, Env Time, Spread i šest nivoa operatora.
+- `FmPatchStore` predaje te vrijednosti audio niti bez zaključavanja. Svaka promjena se u zvuku glatko prelazi.
+- Operatori se računaju od 6 ka 1. Veza sa višeg na niži broj nema kašnjenja i računa se u blokovima.
+  Veza sa nižeg na viši kasni 4 uzorka na povećanoj frekvenciji (oko 0,02 ms), pa su i zatvorene petlje moguće.
+- Engine uvijek radi sa povećanom frekvencijom uzorkovanja. Zalutale komponente su ispod -100 dB u testu sa tri operatora u nizu.
+
+## Poznata ograničenja faze 6
+
+- Pojedinačni odnosi, envelopi i veze operatora ne mogu se automatizovati niti modulisati, već samo parametri navedeni iznad.
+- Unison i drift ne djeluju na FM Matrix.
+- Tri oscilatora sa svih šest operatora u petlji, na 16 glasova, najteži su slučaj u cijelom instrumentu.
 
 ## Poznata ograničenja faze 5
 

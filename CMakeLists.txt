@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Pentaforge VERSION 0.5.0 LANGUAGES C CXX)
+project(Pentaforge VERSION 0.6.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -40,6 +40,8 @@ target_sources(PentaforgeShared INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/EngineFactory.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/CyclicEngine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/OscillatorColour.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/FmMatrix/FmMatrixEngine.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/FmMatrix/FmPatch.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/Granular/GranularEngine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/Resonator/ModalModel.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/Resonator/ResonatorEngine.cpp
@@ -60,6 +62,7 @@ target_sources(PentaforgeShared INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Controls.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Displays.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/KeyboardView.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/NumberField.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/TableChoice.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/SampleButton.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/MainPage.cpp
@@ -68,6 +71,7 @@ target_sources(PentaforgeShared INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/LayersPage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/WavetablePage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/GranularPage.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/FmPage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/ResonatorPage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/SystemPage.cpp)
 target_include_directories(PentaforgeShared INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/Source)

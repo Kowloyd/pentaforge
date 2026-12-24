@@ -12,7 +12,8 @@ constexpr Item kKnobs[] { { osc::octave, "OCTAVE" }, { osc::semi, "SEMITONE" }, 
                           { osc::level, "LEVEL" }, { osc::pan, "PAN" },
                           { osc::width, "WIDTH" }, { osc::position, "POSITION" }, { osc::spectrum, "SPECTRUM" }, { osc::warpAmount, "WARP" },
                           { osc::grPosition, "POSITION" }, { osc::grSize, "GRAIN SIZE" }, { osc::grDensity, "DENSITY" },
-                          { osc::rsPosition, "POSITION" }, { osc::rsDecay, "DECAY" }, { osc::rsHardness, "HARDNESS" } };
+                          { osc::rsPosition, "POSITION" }, { osc::rsDecay, "DECAY" }, { osc::rsHardness, "HARDNESS" },
+                          { osc::fmDepth, "DEPTH" }, { osc::fmFeedback, "FEEDBACK" }, { osc::fmTime, "ENV TIME" }, { osc::fmSpread, "SPREAD" } };
 }
 
 OscillatorPage::Strip::Strip (State& s, int l, int o, EditorContext& c)
@@ -26,8 +27,9 @@ OscillatorPage::Strip::Strip (State& s, int l, int o, EditorContext& c)
     for (const auto& k : kKnobs) addAndMakeVisible (knobs.add (new Knob (s, ids::osc (l, o, k.parameter), k.caption)));
     for (Component* x : std::initializer_list<Component*> { &display, &engine, &wave, &shaper, &output, &table, &edit, &warp, &frames, &shaperTitle, &outputTitle, &warpTitle, &framesTitle,
                                                                   &sample, &grainMode, &grainSync, &grainModeTitle, &grainSyncTitle,
-                                                                  &model, &exciter, &openResonator, &modelTitle, &exciterTitle })
+                                                                  &model, &exciter, &openResonator, &modelTitle, &exciterTitle, &openFm })
         addAndMakeVisible (x);
+    openFm.onClick = [&c, o] { if (c.editFm) c.editFm (o); };
     openResonator.onClick = [&c, o] { if (c.editResonator) c.editResonator (o); };
     edit.setTooltip ("Open this oscillator's table in the editor");
     edit.onClick = [&c, o] { if (c.editTable) c.editTable (o); };
@@ -94,6 +96,12 @@ void OscillatorPage::Strip::resized()
         r.removeFromBottom (gap);
         sample.setBounds (r.removeFromBottom (30));
     }
+    else if (shown == EngineType::fmMatrix)
+    {
+        layoutRow (r.removeFromBottom (row), { &knob (osc::fmDepth), &knob (osc::fmFeedback), &knob (osc::fmTime), &knob (osc::fmSpread) });
+        r.removeFromBottom (gap);
+        openFm.setBounds (r.removeFromBottom (30));
+    }
     else if (shown == EngineType::resonator)
     {
         auto own = r.removeFromBottom (row);
@@ -141,11 +149,13 @@ void OscillatorPage::Strip::refresh (State& s, int l, int o)
     showFor (EngineType::wavetable, { &knob (osc::position), &knob (osc::spectrum), &knob (osc::warpAmount), &table, &edit, &warp, &frames, &warpTitle, &framesTitle });
     showFor (EngineType::granular, { &knob (osc::grPosition), &knob (osc::grSize), &knob (osc::grDensity), &sample, &grainMode, &grainSync, &grainModeTitle, &grainSyncTitle });
     showFor (EngineType::resonator, { &knob (osc::rsPosition), &knob (osc::rsDecay), &knob (osc::rsHardness), &model, &exciter, &openResonator, &modelTitle, &exciterTitle });
+    showFor (EngineType::fmMatrix, { &knob (osc::fmDepth), &knob (osc::fmFeedback), &knob (osc::fmTime), &knob (osc::fmSpread), &openFm });
     if (type != shown) { shown = type; resized(); }
 
-    // Granular and Resonator have their own kinds of density and spread instead of these
+    // The other engines have their own kinds of density and spread instead of these
     const bool cyclic = type == EngineType::virtualAnalog || type == EngineType::wavetable, clouds = now (osc::grMode) == 0;
-    for (int p : { osc::unison, osc::drift, osc::phase }) knob (p).setEnabled (cyclic);
+    for (int p : { osc::unison, osc::drift }) knob (p).setEnabled (cyclic);
+    knob (osc::phase).setEnabled (cyclic || type == EngineType::fmMatrix);
     knob (osc::grSize).setEnabled (clouds);
     knob (osc::grDensity).setEnabled (clouds && now (osc::grSync) == 0);
     grainSync.setEnabled (clouds);

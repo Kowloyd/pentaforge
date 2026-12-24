@@ -11,6 +11,7 @@ namespace fr
 enum OscItem { pitch, width, level, pan, sub, noise, detune, spread, drift, drive, position, spectrum, warp,
                grPosition, grSpeed, grSize, grDensity, grPosRandom, grPitch, grPitchRandom, grScatter, grSpread, grShape, // size and density as log2
                rsExcitation, rsHardness, rsPosition, rsResonance, rsDecay, rsDamping, rsMaterial, rsInharmonicity, rsDensity, rsSpread, rsFeedback, // decay as log2
+               fmDepth, fmFeedback, fmTime, fmSpread, fmLevel1, fmLevel2, fmLevel3, fmLevel4, fmLevel5, fmLevel6, // time as log2
                oscItems };
 constexpr int oscItem (int o, int item) { return o * oscItems + item; }
 constexpr int link      = kNumOscs * oscItems;

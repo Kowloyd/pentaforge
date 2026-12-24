@@ -27,7 +27,11 @@ constexpr Destination kPerOscPhase5[] {
     { "Resonance", fr::rsResonance, 1.0f, false }, { "Decay", fr::rsDecay, 5.0f, false }, { "Damping", fr::rsDamping, 1.0f, false },
     { "Material", fr::rsMaterial, 1.0f, false }, { "Inharmonicity", fr::rsInharmonicity, 1.0f, false }, { "Modal density", fr::rsDensity, 1.0f, false },
     { "Resonance spread", fr::rsSpread, 1.0f, false }, { "Resonator feedback", fr::rsFeedback, 1.0f, false } };
-static_assert (std::size (kPerOsc) + std::size (kPerOscPhase3) + std::size (kPerOscPhase4) + std::size (kPerOscPhase5) == fr::oscItems);
+constexpr Destination kPerOscPhase6[] {
+    { "FM depth", fr::fmDepth, 2.0f, false }, { "FM feedback", fr::fmFeedback, 2.0f, false }, { "FM envelope time", fr::fmTime, 3.3f, false }, { "FM spread", fr::fmSpread, 1.0f, false },
+    { "Operator 1 level", fr::fmLevel1, 1.0f, false }, { "Operator 2 level", fr::fmLevel2, 1.0f, false }, { "Operator 3 level", fr::fmLevel3, 1.0f, false },
+    { "Operator 4 level", fr::fmLevel4, 1.0f, false }, { "Operator 5 level", fr::fmLevel5, 1.0f, false }, { "Operator 6 level", fr::fmLevel6, 1.0f, false } };
+static_assert (std::size (kPerOsc) + std::size (kPerOscPhase3) + std::size (kPerOscPhase4) + std::size (kPerOscPhase5) + std::size (kPerOscPhase6) == fr::oscItems);
 
 struct Table
 {
@@ -60,6 +64,7 @@ struct Table
         addPerOsc (kPerOscPhase3);
         addPerOsc (kPerOscPhase4);
         addPerOsc (kPerOscPhase5);
+        addPerOsc (kPerOscPhase6);
     }
 };
 const Table& table() { static const Table t; return t; }
@@ -76,13 +81,17 @@ void clampFrame (Frame& f) noexcept
         for (int i : { fr::level, fr::sub, fr::noise, fr::detune, fr::spread, fr::drift, fr::drive, fr::position, fr::spectrum, fr::warp,
                        fr::grPosition, fr::grPosRandom, fr::grPitchRandom, fr::grScatter, fr::grSpread, fr::grShape,
                        fr::rsExcitation, fr::rsHardness, fr::rsPosition, fr::rsResonance, fr::rsDamping, fr::rsMaterial, fr::rsInharmonicity,
-                       fr::rsDensity, fr::rsSpread, fr::rsFeedback }) unit (fr::oscItem (o, i));
+                       fr::rsDensity, fr::rsSpread, fr::rsFeedback, fr::fmSpread,
+                       fr::fmLevel1, fr::fmLevel2, fr::fmLevel3, fr::fmLevel4, fr::fmLevel5, fr::fmLevel6 }) unit (fr::oscItem (o, i));
         const auto limit = [&f, o] (int i, float low, float high) { auto& x = f[(size_t) fr::oscItem (o, i)]; x = juce::jlimit (low, high, x); };
         limit (fr::grSpeed, 0.0f, 4.0f);
         limit (fr::grSize, -7.7f, -1.0f);   // 5 ms to 0.5 s
         limit (fr::grDensity, 0.0f, 6.65f); // 1 to 100 per second
         limit (fr::grPitch, -48.0f, 48.0f);
         limit (fr::rsDecay, -4.4f, 5.0f);   // 0.05 to 32 s
+        limit (fr::fmDepth, 0.0f, 2.0f);
+        limit (fr::fmFeedback, 0.0f, 2.0f);
+        limit (fr::fmTime, -3.4f, 3.4f);    // a tenth to ten times
     }
     for (int k = 0; k < kNumLinks; ++k) unit (fr::link + k);
     unit (fr::resonance);

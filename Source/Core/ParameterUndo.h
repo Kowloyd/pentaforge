@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "../Engines/FmMatrix/FmPatch.h"
 #include "../Engines/Wavetable/WavetableStore.h"
 #include "../SampleManager/SampleStore.h"
 
@@ -44,7 +45,25 @@ public:
         history.perform (new SampleChange (store, layer, oscillator, std::move (oldMap), std::move (newMap)));
     }
 
+    /** For a drag, set patches live and call this once at the end with the one from before. */
+    void changePatch (FmPatchStore& store, int layer, int oscillator, const FmPatch& oldPatch, const FmPatch& newPatch)
+    {
+        if (oldPatch == newPatch) return;
+        history.beginNewTransaction ("FM patch");
+        history.perform (new PatchChange (store, layer, oscillator, oldPatch, newPatch));
+    }
+
 private:
+    struct PatchChange final : juce::UndoableAction
+    {
+        PatchChange (FmPatchStore& s, int l, int o, const FmPatch& a, const FmPatch& b) : store (s), layer (l), oscillator (o), from (a), to (b) {}
+        bool perform() override { store.set (layer, oscillator, to); return true; }
+        bool undo() override    { store.set (layer, oscillator, from); return true; }
+        FmPatchStore& store;
+        int layer, oscillator;
+        FmPatch from, to;
+    };
+
     struct SampleChange final : juce::UndoableAction
     {
         SampleChange (SampleStore& s, int l, int o, SampleMapPtr a, SampleMapPtr b) : store (s), layer (l), oscillator (o), from (std::move (a)), to (std::move (b)) {}
