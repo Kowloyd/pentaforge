@@ -56,9 +56,9 @@ Najveći rizik je broj izvora: 16 glasova x 3 oscilatora = 48, a kod FM Matrix e
 | 5 | Resonator | **Urađeno.** Dodata je i veza Feed |
 | 6 | FM Matrix | **Urađeno.** Podešavanja operatora čuvaju se u projektu, van parametara |
 | 7 | Svi modeli filtera, 6 envelopa i 6 LFO-a po sloju, cijela matrica | **Urađeno.** MPE izvori i sekvencer dolaze u matricu sa fazom 8, efekti sa fazom 9 |
-| 8 | MPE, arpeggiator, sekvencer | Kod je napisan, **nije kompajliran** |
-| 9 | Efekti, randomize, preseti | Kod je napisan, **nije kompajliran** |
-| 10 | Optimizacija, završni testovi, sve platforme | Stranice, testovi i dokumentacija su napisani. **Ostaje:** kompajliranje, popravke, mjerenje i optimizacija |
+| 8 | MPE, arpeggiator, sekvencer | **Urađeno.** |
+| 9 | Efekti, randomize, preseti | **Urađeno.** |
+| 10 | Optimizacija, završni testovi, sve platforme | Testovi, mjerenje i popravke su urađeni. **Ostaje:** proba u DAW-u i slušanje preseta |
 
 ## Wavetable
 
@@ -120,6 +120,7 @@ Najveći rizik je broj izvora: 16 glasova x 3 oscilatora = 48, a kod FM Matrix e
 ## Preseti i Randomize
 
 - Preset je isti zapis kao projekat, bez podešavanja instrumenta: jačina, štim, polifonija, opseg pitch benda i MPE ostaju kakvi jesu.
+- Jačina fabričkih preseta je ujednačena mjerenjem (`Tools/preset_levels.txt`, vidi `Tools/make_presets.py`).
 - `FactoryPresets` čita tekst ugrađen u plugin. `FactorySamples` računa zvukove za Granular iz formula, pa fabričkim presetima ne trebaju fajlovi.
 - Učitavanje preseta i Randomize su po jedan korak za Undo.
 

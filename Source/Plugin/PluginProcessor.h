@@ -57,6 +57,7 @@ public:
     penta::PresetManager presets { "PentaforgeState" };
     juce::String presetKey, presetName { "Default" };
     penta::Randomizer::Options randomOptions;
+    juce::Random random; // of RANDOMIZE; tests give it a seed
     int compareSlot = 0;
 
     penta::AudioToGui toGui;
@@ -70,7 +71,6 @@ private:
     juce::ValueTree collect();
     juce::StringArray distribute (juce::ValueTree);
     juce::ValueTree otherSound; // of COMPARE
-    juce::Random random;
     juce::CriticalSection problemLock;
     juce::StringArray loadProblems;
     static constexpr int kStateVersion = 6; // 2 added wavetables, 3 samples, 4 FM patches, 5 modulation shapes, 6 sequences

@@ -24,7 +24,7 @@ template <typename To, typename From> Attr format (To to, From from)
     return Attr().withStringFromValueFunction ([to] (float v, int) { return String (to (v)); }).withValueFromStringFunction (from);
 }
 float number (const String& t) { return t.getFloatValue(); }
-String withUnit (float v, int decimals, const char* unit) { return String (v, decimals) + unit; }
+String withUnit (float v, int decimals, const char* unit) { return (decimals > 0 ? String (v, decimals) : String (roundToInt (v))) + unit; } // String prints everything it has for 0 decimals
 
 const Attr percent = format ([] (float v) { return String (roundToInt (v * 100.0f)) + " %"; }, [] (const String& t) { return t.getFloatValue() * 0.01f; });
 const Attr seconds = format ([] (float s) { return s < 1.0f ? withUnit (s * 1000.0f, s < 0.1f ? 1 : 0, " ms") : withUnit (s, 2, " s"); },
@@ -369,12 +369,12 @@ ParameterManager::ParameterManager (AudioProcessorValueTreeState& s)
         for (int p = 0; p < seq::count; ++p) bind (v.seq[p], ids::seq (l, p));
         for (int p = 0; p < clk::count; ++p) bind (v.clock[p], ids::clock (l, p));
         for (int p = 0; p < layer::count; ++p) bind (v.layer[p], ids::layer (l, p));
-        for (int s = 0; s < kNumFxSlots; ++s)
-            for (int p = 0; p < fxp::count; ++p) bind (v.fx[s][p], ids::fx (l, s, p));
+        for (int k = 0; k < kNumFxSlots; ++k)
+            for (int p = 0; p < fxp::count; ++p) bind (v.fx[k][p], ids::fx (l, k, p));
     }
     for (int p = 0; p < global::count; ++p) bind (shape.global[p], ids::global (p));
-    for (int s = 0; s < kNumFxSlots; ++s)
-        for (int p = 0; p < fxp::count; ++p) bind (shape.masterFx[s][p], ids::fx (2, s, p));
+    for (int k = 0; k < kNumFxSlots; ++k)
+        for (int p = 0; p < fxp::count; ++p) bind (shape.masterFx[k][p], ids::fx (2, k, p));
     jassert (entries.size() == sizeof (ParameterValues) / sizeof (float)); // nothing forgotten
 }
 

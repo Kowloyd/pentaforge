@@ -69,7 +69,7 @@ void Randomizer::changeOscillators()
         if (type == static_cast<int> (EngineType::granular) && ! textures) type = static_cast<int> (EngineType::wavetable); // it would need a new sample
         choose (id (osc::engine), type);
         move (id (osc::level), heard ? between (o == 0 ? 0.6f : 0.25f, 0.85f) : 0.0f);
-        choose (id (osc::wave), random.nextInt (4));
+        choose (id (osc::wave), o == 0 && chance (0.8f) ? 1 + random.nextInt (3) : random.nextInt (4)); // a sine leaves the filter nothing to work on
         choose (id (osc::octave), o == 0 ? 0 : random.nextInt (3) - 1);
         choose (id (osc::semi), o == 0 ? 0 : chance (options.harmonicity) ? pick (intervals) : random.nextInt (25) - 12);
         move (id (osc::fine), o == 0 ? 0.0f : between (-9.0f, 9.0f, -40.0f, 40.0f));
@@ -172,7 +172,11 @@ void Randomizer::changeFilters()
     {
         const auto id = [&] (int p) { return ids::filter (l, f, p); };
         choose (id (flt::mode), f == 0 ? pick (first) : chance (0.45f * options.complexity) ? pick (more) : off);
-        move (id (flt::cutoff), std::exp2 (between (8.6f, 13.3f, 6.6f, 14.0f))); // about 400 Hz to 10 kHz
+        // About 400 Hz to 10 kHz. The filters after the first one stay in the middle, and those that take the lows away stay low: together they must leave something to hear.
+        const int mode = now (id (flt::mode));
+        const bool highPass = mode == static_cast<int> (FilterModel::highPass12) || mode == static_cast<int> (FilterModel::highPass24);
+        const bool band = mode == static_cast<int> (FilterModel::bandPass12) || mode == static_cast<int> (FilterModel::stateVariable);
+        move (id (flt::cutoff), std::exp2 (band ? between (8.5f, 10.7f, 8.0f, 11.2f) : highPass ? between (6.0f, 8.5f, 5.0f, 9.5f) : f == 0 ? between (8.6f, 13.3f, 7.9f, 14.0f) : between (9.0f, 11.5f, 8.5f, 12.0f)));
         move (id (flt::resonance), between (0.0f, 0.45f, 0.0f, 0.95f));
         move (id (flt::keyTrack), between (0.1f, 0.7f));
         move (id (flt::drive), chance (0.35f) ? between (0.1f, 0.5f, 0.1f, 1.0f) : 0.0f);
@@ -180,7 +184,8 @@ void Randomizer::changeFilters()
         move (id (flt::envAmount), chance (0.6f) ? between (0.05f, 0.45f, -0.7f, 0.8f) : 0.0f);
         choose (id (flt::envSource), 1);
         move (id (flt::input), 0.0f);
-        move (id (flt::output), 0.0f);
+        const auto engine = static_cast<EngineType> (now (ids::osc (l, 0, osc::engine)));
+        move (id (flt::output), f > 0 ? 0.0f : engine == EngineType::granular ? 10.0f : engine == EngineType::resonator ? 5.0f : 0.0f); // these two are the quiet ones
     }
     choose (ids::filterRouting (l), chance (0.6f) ? 0 : random.nextInt (4));
 }
@@ -189,7 +194,8 @@ void Randomizer::changeModulation()
 {
     // The volume envelope decides what kind of sound it is, so its values belong together.
     static constexpr float kinds[4][4] { { 0.003f, 0.5f, 0.0f, 0.4f }, { 0.005f, 0.8f, 0.6f, 0.3f }, { 0.6f, 1.5f, 0.8f, 1.8f }, { 0.05f, 1.0f, 0.7f, 0.8f } };
-    const auto& kind = kinds[random.nextInt (4)];
+    const auto first = static_cast<EngineType> (now (ids::osc (l, 0, osc::engine)));
+    const auto& kind = kinds[random.nextInt (first == EngineType::resonator ? 2 : 4)]; // a slow attack would miss the strike
     for (int k = 0; k < 4; ++k) move (ids::env (l, 0, k), kind[k] * (k == 2 ? 1.0f : between (0.6f, 1.6f)));
     for (int e = 1; e < kNumEnvelopes; ++e)
     {
@@ -214,11 +220,13 @@ void Randomizer::changeModulation()
     {
         const auto id = [&] (int p) { return ids::mod (l, s, p); };
         if (s >= slots) { choose (id (slot::source), 0); choose (id (slot::destination), 0); move (id (slot::amount), 0.0f); continue; }
-        const String oscillator = "Osc " + String (1 + random.nextInt (kNumOscs)) + " ";
+        const int which = random.nextInt (kNumOscs);
+        const String oscillator = "Osc " + String (1 + which) + " ";
         static const StringArray targets { "table position", "warp", "width", "pan", "grain position", "scatter", "strike position", "material", "fm depth", "operator 2 level", "level", "detune", "spectrum" };
         int destination = chance (0.35f) ? find ("Filter 1 cutoff") : find (oscillator + targets[random.nextInt (targets.size())]);
         float amount = between (-0.45f, 0.45f, -0.9f, 0.9f);
         int source = pick (sources);
+        if (destination == find ("Osc 1 level")) amount = 0.4f * std::abs (amount); // the main sound stays
         if (s == 0) { source = mod::lfo3; destination = find ("Pitch, all oscillators"); amount = between (0.02f, 0.06f); } // a light vibrato
         if (destination < 0) destination = find ("Filter 1 cutoff");
         if (options.experimental && chance (0.3f)) destination = 1 + random.nextInt (mod::numDestinations() - 1);

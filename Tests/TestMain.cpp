@@ -437,6 +437,8 @@ void testModulation()
         {
             static constexpr int types[] { 1, 7, 13, 14, 20 }; r.set (ids::fx (0, f, penta::fxp::type), (float) types[f]); r.set (ids::fx (0, f, penta::fxp::mix), 0.6f);
             const auto& info = penta::fxInfo ((penta::FxType) types[f]); for (int k = 0; k < 6; ++k) r.set (ids::fx (0, f, penta::fxp::c1 + k), info.control[k].unit == penta::FxUnit::sync ? 0.3f : jlimit (0.25f, 0.6f, info.control[k].positionOf (info.control[k].standard)));
+            r.set (ids::osc (0, f % 3, penta::osc::level), 1); r.set (ids::layer (0, penta::layer::volume), 6); r.set (ids::global (penta::global::volume), 6); r.set (ids::cutoff, 9000); if (f == 1) { r.set (ids::fx (0, f, penta::fxp::c1), info.control[0].positionOf (0.03f)); r.set (ids::fx (0, f, penta::fxp::c1 + 5), 0); }
+            if (f == 4) r.set (ids::fx (0, f, penta::fxp::c1 + 1), 0.95f); // damping needs a comb that rings
         }
         else if (destination > 140)
         {
@@ -458,7 +460,7 @@ void testModulation()
         return r.run (12000, m);
     };
     const auto plain = render (0, 0, 0), plainTable = render (0, 39, 0), plainGrains = render (0, 48, 0), plainModes = render (0, 78, 0), plainFm = render (0, 111, 0), plainFilters = render (0, 141, 0), plainEffects = render (0, 166, 0);
-    const auto test = [&] (int s, int d, StringArray& dead) { if (const float change = difference (d > 165 ? plainEffects : d > 140 ? plainFilters : d > 110 ? plainFm : d > 77 ? plainModes : d > 47 ? plainGrains : d > 38 ? plainTable : plain, render (s, d, d > 77 && ! penta::mod::destinationNames()[d].contains ("spread") && ! penta::mod::destinationNames()[d].contains ("nharmonicity") && ! penta::mod::destinationNames()[d].contains ("feedback") ? -0.8f : 0.6f)); change < 0.003f) dead.add (penta::mod::sourceNames()[s] + " > " + penta::mod::destinationNames()[d] + " (" + String (change, 5) + ")"); };
+    const auto test = [&] (int s, int d, StringArray& dead) { if (const float change = difference (d > 165 ? plainEffects : d > 140 ? plainFilters : d > 110 ? plainFm : d > 77 ? plainModes : d > 47 ? plainGrains : d > 38 ? plainTable : plain, render (s, d, d > 77 && ! penta::mod::destinationNames()[d].contains ("spread") && ! penta::mod::destinationNames()[d].contains ("nharmonicity") && ! penta::mod::destinationNames()[d].contains ("feedback") && penta::mod::destinationNames()[d] != "FX 2 control 6" ? -0.8f : 0.6f)); change < 0.003f) dead.add (penta::mod::sourceNames()[s] + " > " + penta::mod::destinationNames()[d] + " (" + String (change, 5) + ")"); };
     StringArray dead;
     for (int s = 1; s < penta::mod::sourceCount; ++s) test (s, 2, dead);
     check (dead.isEmpty(), "all " + String (penta::mod::sourceCount - 1) + " sources move the filter " + dead.joinIntoString (", "));
@@ -965,14 +967,16 @@ void testParameters()
             const auto small = [&] (bool changed)
             {
                 Rig r; r.set (ids::mode, 1); r.set (ids::osc (1 - l, 0, penta::osc::level), 0); r.set (ids::osc (l, 0, penta::osc::octave), 1);
-                if (rack) { r.set (ids::fx (chain, slot, penta::fxp::type), 14); r.set (ids::fx (chain, slot, penta::fxp::mix), 0.6f); }
+                if (rack) { r.set (ids::fx (chain, slot, penta::fxp::type), 14); r.set (ids::fx (chain, slot, penta::fxp::mix), 0.6f); r.set (ids::fx (chain, slot, penta::fxp::c1 + 5), 0.7f); /* loud enough to compare */ }
                 if (id.contains ("_arp_")) r.set (ids::arp (l, penta::arp::on), 1);
                 if (playing) { r.set (ids::arp (l, penta::arp::rate), 10); r.set (ids::seq (l, penta::seq::rate), 10); r.set (ids::seq (l, penta::seq::length), 3); }
                 if (id.contains ("_seq_") || id.contains ("_clock_")) { r.set (ids::seq (l, penta::seq::mode), 2); auto q = penta::SeqPattern::empty(); for (int i = 0; i < 32; ++i) { q.step[i].on = 1; q.step[i].note = (float) (i % 7 * 2); } r.p.sequences.set (l, q); }
                 if (id.contains ("tempo")) r.set (ids::clock (l, penta::clk::source), 1);
-                if (id == "g_mpe_upper") r.set (ids::global (penta::global::mpe), 2); else if (id.startsWith ("g_mpe_")) r.set (ids::global (penta::global::mpe), 1);
-                if (id == "g_mpe_lower") r.set (id, 3); if (id == "g_mpe_upper") r.set (id, 14);
-                if (changed) { auto* q = r.p.state.getParameter (id); q->setValueNotifyingHost (id == "g_mpe_mode" ? q->convertTo0to1 (1) : q->getValue() > 0.5f ? 0.1f : 0.9f); }
+                if (id == "g_mpe_upper") r.set (ids::global (penta::global::mpe), 2); else if (id.startsWith ("g_mpe_") && id != "g_mpe_mode") r.set (ids::global (penta::global::mpe), 1);
+                if (id.endsWith ("_clock_source")) r.set (ids::clock (l, penta::clk::tempo), 170); // the host plays at 120
+                if (id == "g_mpe_lower") r.set (id, 3);
+                if (id == "g_mpe_upper") r.set (id, 14);
+                if (changed) { auto* q = r.p.state.getParameter (id); q->setValueNotifyingHost (id == "g_mpe_mode" || id.endsWith ("_arp_mode") ? q->convertTo0to1 (1) : id.endsWith ("_arp_length") ? q->convertTo0to1 (6) : q->getValue() > 0.5f ? 0.1f : 0.9f); }
                 MidiBuffer m; const int channel = id == "g_mpe_lower" ? 8 : id.startsWith ("g_mpe") ? 3 : 1; m.addEvent (MidiMessage::pitchWheel (channel, 9000), 0); m.addEvent (MidiMessage::pitchWheel (id == "g_mpe_upper" ? 16 : channel == 1 ? 1 : 1, 10500), 0);
                 for (int k : { 45, 52, 57 }) { m.addEvent (MidiMessage::noteOn (channel, k, k == 52 ? 0.5f : 0.9f), 100); m.addEvent (MidiMessage::noteOff (channel, k), 20000); }
                 return r.run (30000, m);
@@ -1193,6 +1197,7 @@ int main (int argc, char** argv)
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "exchange") { testTableExchange (25, 1); return failures; } // for memory checkers
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "pages") { const File f (File::getCurrentWorkingDirectory().getChildFile (argc > 1 ? argv[1] : ".")); testEditor (f); testGranularPage (f); return failures; } // quick pictures
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "playing") { testArpeggiator(); testSequencer(); testMpe(); return failures; }
+    if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "levels") { printPresetLevels(); return 0; }
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "effects") { testEffects(); return failures; }
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "presets") { testFactorySamples(); testPresets(); testRandomizer(); return failures; }
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "modulation") { testModulation(); testFilters(); testModulators(); testStructure(); testSpeed(); return failures; }

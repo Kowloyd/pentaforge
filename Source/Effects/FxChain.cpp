@@ -54,7 +54,7 @@ void FxSlot::reset() noexcept
     active = coming = FxType::off;
     fade = 0.0f;
     cleared = 0;
-    dryPosition = 0;
+    dryPosition = filling = 0;
     fresh = true;
     for (auto& d : dry) std::fill (d.begin(), d.end(), 0.0f);
 }
@@ -79,6 +79,7 @@ void FxSlot::process (const FxSettings& wanted, double tempo, float* left, float
                 effect().reset (active, memory.data(), static_cast<int> (memory.size()));
                 for (auto& d : dry) std::fill (d.begin(), d.end(), 0.0f);
                 cleared = 0;
+                filling = effect().latency();
                 fresh = true;
             }
         }
@@ -112,7 +113,7 @@ void FxSlot::process (const FxSettings& wanted, double tempo, float* left, float
         {
             case FxStereo::middle: wetL[i] = wetR[i] = mid; break;
             case FxStereo::sides:  wetL[i] = wetR[i] = side; break;
-            default: wetL[i] = left[i]; wetR[i] = right[i]; break;
+            case FxStereo::stereo: case FxStereo::left: case FxStereo::right: wetL[i] = left[i]; wetR[i] = right[i]; break;
         }
     }
     effect().process (from, to, tempo, wetL, wetR, n);
@@ -133,7 +134,8 @@ void FxSlot::process (const FxSettings& wanted, double tempo, float* left, float
             r += fade * (dry[1][p] - r);
             dryPosition = (dryPosition + 1) & (kDryLength - 1);
         }
-        fade = std::clamp (fade + direction, 0.0f, 1.0f);
+        if (filling > 0) --filling;
+        else fade = std::clamp (fade + direction, 0.0f, 1.0f);
         const float m = mix.at (i) * fade;
         const float mid = 0.5f * (l + r), side = 0.5f * (l - r);
         float outL = l, outR = r;

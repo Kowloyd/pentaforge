@@ -19,7 +19,7 @@ NumberField::Format formatFor (int field)
 {
     const auto percent = [] (double v) { return String (roundToInt (v * 100.0)) + " %"; };
     const auto fromPercent = [] (const String& t) { return t.getDoubleValue() * 0.01; };
-    const auto time = [] (double v) { return v < 1.0 ? String (v * 1000.0, v < 0.1 ? 1 : 0) + " ms" : String (v, 2) + " s"; };
+    const auto time = [] (double v) { return v < 1.0 ? (v < 0.1 ? String (v * 1000.0, 1) : String (roundToInt (v * 1000.0))) + " ms" : String (v, 2) + " s"; };
     const auto fromTime = [] (const String& t) { return t.getDoubleValue() * (t.containsIgnoreCase ("ms") ? 0.001 : 1.0); };
     switch (field)
     {

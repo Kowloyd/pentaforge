@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Writes Resources/FactoryPresets.txt. Every category has its own recipes; every preset picks one,
 gives it a character in words, and sets details of its own. The script refuses unknown parameters,
-values outside their range, and presets that are too much alike.   python3 Tools/make_presets.py"""
+values outside their range, and presets that are too much alike.   python3 Tools/make_presets.py
+With the output of PENTAFORGE_ONLY=levels PentaforgeTests as an argument it also evens out how loud they are."""
 import math, os, random, re, sys, zlib
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -469,7 +470,25 @@ RHYTHMS = [("Night Drive", rhythm_seq, "sequence dark"), ("Running Lights", rhyt
 
 BOOK = [("Pads & Atmospheres", PADS, 45), ("Digital & Wavetable", DIGITAL, 40), ("Granular & Textures", GRAINS, 40), ("FM & Matrix", FMS, 35), ("Resonator & Physical", RESONATORS, 30), ("Virtual Analog", ANALOG, 35), ("Bass & Leads", BASSES, 25), ("Cinematic & Experimental", CINEMA, 30), ("Rhythmic & Sequenced", RHYTHMS, 20)]
 
+LEVELS = os.path.join(ROOT, "Tools/preset_levels.txt") # name|dB to add, found by measuring; see balance()
+def balance(p, db):
+    """Turns a preset up or down: with the layer volume as far as it goes, then behind the first filter."""
+    for l in "ab":
+        if l == "b" and p.v.get("g_layer_mode", 0) == 0: continue
+        now = p.v.get(f"{l}_layer_volume", 0); volume = max(-40, min(6, now + db)); rest = now + db - volume
+        p.v[f"{l}_layer_volume"] = round(volume, 1)
+        if rest > .05:
+            if p.v.get(f"{l}_flt1_mode", 1) == OFF: p.v[f"{l}_flt1_mode"] = LP12; p.v[f"{l}_flt1_cutoff"] = 20000; p.v[f"{l}_flt1_resonance"] = 0
+            p.v[f"{l}_flt1_output"] = round(min(24, p.v.get(f"{l}_flt1_output", 0) + rest), 1)
+
 def main():
+    corrections = {n: float(d) for n, d in (x.split("|") for x in open(LEVELS).read().splitlines())} if os.path.exists(LEVELS) else {}
+    if len(sys.argv) > 1: # output of PENTAFORGE_ONLY=levels PentaforgeTests
+        for x in open(sys.argv[1]):
+            if x.startswith("LEVEL|"):
+                _, n, loud, top = x.strip().split("|")
+                corrections[n] = round(corrections.get(n, 0) + min(-23 - float(loud), -5 - float(top)), 2) # the same loudness, unless the peaks do not allow it
+        open(LEVELS, "w").write("".join(f"{n}|{d}\n" for n, d in sorted(corrections.items())))
     presets = []
     for category, entries, wanted in BOOK:
         if len(entries) != wanted: sys.exit(f"{category}: {len(entries)} presets instead of {wanted}")
@@ -477,6 +496,7 @@ def main():
             p = Preset(entry[0], category, entry[-1].split())
             entry[1](p, entry[2]) if len(entry) == 4 else entry[1](p)
             character(p)
+            if p.name in corrections: balance(p, corrections[p.name])
             presets.append(p)
     if len({p.name for p in presets}) != 300: sys.exit("names are not unique")
     # Alike: the same data lines and nearly the same numbers

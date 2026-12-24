@@ -171,7 +171,8 @@ void testSequencer()
         ScratchFolder scratch;
         const auto file = scratch.dir.getChildFile ("a.pentapattern");
         penta::SeqPattern back;
-        const auto problem = p.writeTo (file) + penta::SeqPattern::readFrom (file, back);
+        auto problem = p.writeTo (file);
+        problem += penta::SeqPattern::readFrom (file, back);
         check (problem.isEmpty() && back == p, "patterns are saved and loaded " + problem);
         scratch.dir.getChildFile ("b.pentapattern").replaceWithText ("nonsense");
         check (penta::SeqPattern::readFrom (scratch.dir.getChildFile ("b.pentapattern"), back).isNotEmpty() && back == p, "a damaged file gives a message and changes nothing");

@@ -3,7 +3,8 @@
 Softverski sintisajzer za ličnu upotrebu: C++17, JUCE 9.0.7, CMake. Radno ime.
 
 > **Status:** faze 1 do 7 su kompajlirane i testirane na Windowsu, macOS-u i Linuxu (verzija 0.7.0).
-> Kod faza 8, 9 i 10 je napisan, ali **još nije kompajliran ni testiran**. Dok build ne prođe, računajte na greške.
+> Faze 8, 9 i 10 su kompajlirane i prolaze automatske testove na Linuxu; stanje za Windows i macOS vidi se u kartici Actions.
+> Nije isprobano u pravom DAW-u, niti su preseti provjereni slušanjem.
 
 ## Šta radi
 

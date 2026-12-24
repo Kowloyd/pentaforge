@@ -68,7 +68,7 @@ String FxControl::textAt (float position) const
         case U::hertz:         return v < 20.0f ? String (v, 2) + " Hz" : v < 1000.0f ? String (roundToInt (v)) + " Hz" : String (v * 0.001f, 2) + " kHz";
         case U::hertzLinear:   return String (v, 1) + " Hz";
         case U::seconds:
-        case U::secondsLinear: return v < 1.0f ? String (v * 1000.0f, v < 0.1f ? 1 : 0) + " ms" : String (v, 2) + " s";
+        case U::secondsLinear: return v < 1.0f ? (v < 0.1f ? String (v * 1000.0f, 1) : String (roundToInt (v * 1000.0f))) + " ms" : String (v, 2) + " s";
         case U::decibels:      return String (v, 1) + " dB";
         case U::semitones:     return String (v, 1) + " st";
         case U::cents:         return String (v, 1) + " ct";

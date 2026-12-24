@@ -1,0 +1,300 @@
+Afterglow|7.46
+Aliased Memory|13.6
+Alien Harp|24.45
+Alien Radio|12.79
+Alpine Bells|14.73
+Amber Field|10.59
+Angel Dust|23.86
+Angry Wasp|-0.37
+Arcade Lights|21.76
+Assembly Line|35.7
+Aurora Veil|10.46
+Balafon|30.94
+Basement|11.71
+Bass Strings|11.32
+Beehive|30.27
+Bell Tower Fog|33.2
+Bells Underwater|26.94
+Berlin Morning|25.4
+Big Brass|8.01
+Binary Rain|25.96
+Bitwise|16.82
+Black Acid|16.56
+Black Water|19.69
+Blue Hour|13.2
+Blue Laser|13.32
+Blue Note|10.51
+Boiler Room|13.5
+Bouncing Ball|14.64
+Bowed Horizon|16.04
+Bowed Plate|25.3
+Breaking Orbit|16.24
+Breath in Bronze|13.86
+Breathing Room|20.02
+Broken Conveyor|38.79
+Broken Gong|10.43
+Bronze Bell|12.18
+Burning Wire|1.18
+Carbon Copy|8.12
+Carousel|25.66
+Cathedral Breath|18.12
+Cello Shadows|22.2
+Chapel Ruins|16.58
+Chrome Marimba|18.02
+Chrome Poly|13.24
+Church Tower|12.42
+Classic Poly|6.63
+Clear Signal|16.65
+Clock Shop|18.02
+Clockwork|24.22
+Cloud Harbor|5.9
+Cold Boot|17.14
+Cold Reactor|17.85
+Collapse|5.98
+Conversation|24.74
+Copper Sun|8.92
+Corner Church|4.78
+Corridor|26.7
+Countdown|19.43
+Cracked Mirror|23.65
+Crystal Cave|4.12
+Crystal Logic|22.14
+Damaged Tape|11.74
+Dark Fanfare|7.97
+Data Bells|14.28
+Deep Orchard|10.34
+Desert Wind|25.82
+Digital Horns|5.18
+Distant Shore|15.74
+Drifting Ice|18.99
+Dry Clay|26.58
+Dust and Light|15.5
+Dusty Organ|18.2
+Eighty-Four|8.6
+Elegy|18.29
+Ensemble|9.46
+Entropy|17.78
+Evening Primrose|8.43
+Event Horizon|14.17
+Factory Sleep|26.27
+Fairground|26.09
+Falling Coins|29.89
+Falling Stairs|24.26
+Far Horizon|7.56
+Fast Fourier|12.55
+Fat Controller|6.59
+Feedback Saint|7.09
+First Contact|5.58
+First Snow|16.51
+Five Vowels|19.26
+Folded Paper|10.86
+Foundation|0.53
+Fountain|33.32
+Frame Drum|10.32
+Frame by Frame|26.62
+Frozen Bell|23.8
+Frozen Chimes|17.66
+Gamelan Machine|24.8
+Garden at Night|13.03
+Ghost Choir|19.08
+Ghost Packet|17.88
+Ghost in the Grid|12.48
+Giant Taiko|9.48
+Glass Bells|14.98
+Glass Circuit|14.78
+Glass Flute|16.36
+Glass Harp|22.62
+Glass Insects|24.12
+Glass Violin|26.06
+Golden Fanfare|14.43
+Green Draw|3.38
+Grizzly|4.42
+Halo|16.16
+Hand Bells|10.98
+Hard Candy|10.93
+Heart Rate|29.26
+Hollow Hills|15.26
+Hologram|19.88
+Hot Circuit|9.74
+Hurdy Gurdy|21.52
+Hyper Pluck|16.16
+Ice Needles|23.18
+Ice Palace|20.54
+Insect Night|21.98
+Interference|11.86
+Iron Curtain|9.0
+Iron Gate|20.95
+Jump Start|2.67
+Kalimba Mist|27.64
+Koto Garden|16.62
+Lantern Festival|9.82
+Laser Lead|11.12
+Last Train Home|12.88
+Lately|5.85
+Lattice|29.38
+Launch Sequence|17.24
+Liquid Crystal|16.56
+Log Drum|17.52
+Loop Logic|7.46
+Lost Colony|22.04
+Lost Transmission|18.97
+Low Clouds|9.62
+Machine Prayer|11.81
+Magma|15.84
+Marble Hall|13.13
+Matrix Growl|5.94
+Meteor Shower|33.7
+Midnight Blue|11.98
+Midnight Factory|20.41
+Milk Bottle|12.28
+Mint|12.14
+Mirror Tables|15.68
+Modem Lullaby|13.94
+Monastery|18.36
+Moon Tides|17.48
+Morning Glass|9.42
+Morse Pads|13.3
+Mountain Pass|28.92
+Music Box Memory|18.62
+Muted Section|6.65
+Needle Rain|27.83
+Neon Grid|12.64
+Nervous Strings|41.02
+Night Drive|23.62
+Night Rhodes|13.88
+Night Terminal|14.98
+Ninety-Two|13.94
+Northern Lights|8.86
+Nylon Morning|12.06
+Old Harpsichord|14.88
+Old Observatory|12.84
+Opal|5.32
+Operator Error|11.55
+Orbit Keys|10.22
+Paper Flute|14.8
+Paper Moon|11.62
+Parallel Port|16.54
+Paris Seventy|10.62
+Phase Garden|8.56
+Pinball|25.17
+Pipe Dream|14.8
+Pixel Garden|32.7
+Plastic Organ|13.7
+Polygon|32.82
+Prepared Piano|25.32
+Pressure Drop|17.05
+Prism Pluck|17.3
+Pulse Garden|14.64
+Quartz Keys|17.32
+Quiet Engine|9.76
+Rail Yard|27.08
+Rain on Tin|32.42
+Red Alert|5.69
+Regal|14.48
+Resin|24.86
+Reversed Hymn|22.99
+Riverbed|18.28
+Roller Rink|4.02
+Rosewood|11.86
+Rosewood Marimba|28.67
+Round Bottom|3.95
+Rubber Band|6.61
+Rubber Pluck|25.42
+Running Lights|27.34
+Rusty Cello|24.9
+Saint Elmo|23.14
+Salt Lake|12.58
+Sample Rate|20.01
+Satellite Keys|10.46
+Saw Player|27.04
+Sea of Glass|8.0
+Shattered Window|27.56
+Shift Register|24.24
+Ship's Bell|10.24
+Short Story|14.88
+Shutter|17.21
+Silk Road|10.91
+Silk Threads|24.68
+Silver Acid|15.44
+Silver Fog|16.0
+Silver Strings|8.42
+Singing Bowl|15.46
+Six Trumpets|10.15
+Sky Toms|11.44
+Skyline|4.78
+Slap Matrix|3.18
+Sleeping City|8.62
+Slow Scan|12.1
+Slow Strings|26.45
+Slow Tear|13.39
+Slow Tide|14.27
+Smoke Lead|7.27
+Smoky Organ|3.81
+Snake Oil|7.39
+Snowfall|12.09
+Soft Brass|1.55
+Soft Section|7.43
+Solid State|5.41
+Solina Sunset|12.39
+Solo Flight|7.85
+Someone Is Here|24.5
+Speaking Clock|18.86
+Spiral Case|29.12
+Spun Sugar|19.3
+Squelch Box|15.6
+Stadium Horns|6.22
+Static Forest|29.61
+Steel Wire|15.18
+String Machine|11.86
+Studio B|14.08
+Studio Tines|15.16
+Stuttering Saints|29.0
+Sub Continent|27.73
+Subterranean|16.77
+Subway Map|20.64
+Sugar Crystals|19.96
+Suitcase|17.78
+Sunday Chords|7.88
+Sync City|10.78
+Tabla Circuit|12.79
+Talking Bass|3.27
+Tall Grass|18.85
+Tearing Paper|11.52
+Tectonic|27.59
+Temple Bell|17.26
+The Deep|13.51
+Theremin Ghost|15.97
+Thick Rope|0.13
+Thumb Loops|18.96
+Thunder Sheet|10.44
+Tin Robot|12.56
+Tin Roof Dream|22.62
+Tin Temple|23.77
+Tine Piano|12.42
+Toy Glockenspiel|23.32
+Trailer Door|5.6
+Trance Gate|10.79
+Tubular Dawn|15.03
+Two Machines|23.06
+Undertow|9.78
+Vector Dawn|12.48
+Velvet Hammer|14.94
+Velvet Room|11.53
+Velvet Strings|10.74
+Vertigo|15.25
+Vibes at Two|23.02
+Waiting Room|16.68
+Warm Machine|9.77
+Water Organ|16.06
+Water Wheel|29.23
+Weightless|7.24
+Whisper Walk|22.57
+Whistle Past|9.62
+Wind Harp|10.56
+Winter Choir|22.58
+Wire Frame|17.86
+Wire Harp|19.08
+Wobble Theory|8.5
+Worn Leather|13.07
+Wrong Turn|41.59
+Zero Crossing|14.57

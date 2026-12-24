@@ -33,7 +33,7 @@ private:
     double rate = 44100.0;
     FxType active = FxType::off, coming = FxType::off;
     int cleared = 0;             // how much of the memory is clean, while an effect is being changed
-    int dryPosition = 0;
+    int dryPosition = 0, filling = 0; // filling: samples until the dry ring holds only sound
     float fade = 0.0f;           // 0: only the dry sound
     FxSettings now;              // smoothed
     bool fresh = true;

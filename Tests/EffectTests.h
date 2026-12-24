@@ -89,7 +89,8 @@ void testEffects()
             b.use (FxType::hall, 1);
             b.control (1, seconds); b.control (2, 20000); b.control (5, 0);
             b.silence (24000);
-            b.run (4800, [r = Random (3)] (int) mutable { return std::pair (r.nextFloat() - 0.5f, r.nextFloat() - 0.5f); });
+            // Low noise: high tones fade sooner, in rooms as well as here
+            b.run (4800, [r = Random (3), x = 0.0f, y = 0.0f] (int) mutable { x += 0.05f * (r.nextFloat() - 0.5f - x); y += 0.05f * (x - y); return std::pair (8 * y, -8 * y); });
             const auto a = b.silence (96000);
             return 20 * std::log10 (a.getRMSLevel (0, 48000 + 9600, 4800) / a.getRMSLevel (0, 9600, 4800)); // dB in one second
         };
@@ -156,6 +157,24 @@ void testEffects()
     }
 }
 
+/** Prints how loud every preset is, for Tools/make_presets.py: the loudest 0.4 s, and the highest sample, in dB. */
+void printPresetLevels()
+{
+    Rig r (48000, 512);
+    const auto& all = penta::FactoryPresets::all();
+    for (size_t i = 0; i < all.size(); ++i)
+    {
+        r.p.loadPreset ((int) i);
+        r.p.reset();
+        MidiBuffer m;
+        for (int k : { 48, 55, 60 }) m.addEvent (MidiMessage::noteOn (1, k, 0.8f), 0);
+        const auto a = r.run (240000, m); // slow sounds need their time
+        float loudest = 1e-6f;
+        for (int at = 0; at + 19200 <= 240000; at += 4800) loudest = jmax (loudest, std::sqrt (0.5f * (square (a.getRMSLevel (0, at, 19200)) + square (a.getRMSLevel (1, at, 19200)))));
+        std::cout << "LEVEL|" << all[i].name << "|" << String (Decibels::gainToDecibels (loudest), 2) << "|" << String (Decibels::gainToDecibels (peak (a)), 2) << std::endl;
+    }
+}
+
 void testPresets()
 {
     section ("Presets");
@@ -198,8 +217,8 @@ void testPresets()
             const double load = (Time::getMillisecondCounterHiRes() - t0) / 20;
             const float top = peak (a);
             if (problem.isNotEmpty() || ! finite (a)) broken.add (all[i].name + " " + problem);
-            if (top < 0.01f) silent.add (all[i].name);
-            if (top > 1.6f) loud.add (all[i].name + " (" + String (top, 2) + ")");
+            if (top < 0.02f) silent.add (all[i].name);
+            if (top > 1.0f) loud.add (all[i].name + " (" + String (top, 2) + ")");
             if (load > 60) heavy.add (all[i].name + " (" + String (load, 0) + " %)");
             quietest = jmin (quietest, top);
             loudest = jmax (loudest, top);
@@ -254,18 +273,33 @@ void testRandomizer()
     section ("Randomize");
     StringArray silent, broken;
     float loudest = 0;
-    for (int i = 0; i < 80; ++i)
+    const int trials = SystemStats::getEnvironmentVariable ("PENTAFORGE_WHY", {}).isNotEmpty() ? 400 : 80;
+    for (int i = 0; i < trials; ++i)
     {
         Rig r (48000, 512);
         r.p.randomOptions.complexity = (float) (i % 5) * 0.25f;
         r.p.randomOptions.experimental = i % 2 == 1;
         r.p.randomOptions.harmonicity = i % 3 == 0 ? 0.2f : 0.9f;
+        r.p.random.setSeed (1000 + i);
         r.p.randomise (0, false);
         MidiBuffer m;
         for (int k : { 48, 55, 64 }) m.addEvent (MidiMessage::noteOn (1, k, 0.8f), 0);
         const auto a = r.run (72000, m);
         if (! finite (a)) broken.add (String (i));
-        if (peak (a) < 0.003f) silent.add (String (i));
+        if (peak (a) < 0.003f)
+        {
+            silent.add (String (i));
+            if (SystemStats::getEnvironmentVariable ("PENTAFORGE_WHY", {}).isNotEmpty())
+            {
+                std::cout << "QUIET " << i << " " << peak (a);
+                for (auto* q : r.p.getParameters())
+                {
+                    const auto id = dynamic_cast<RangedAudioParameter*> (q)->getParameterID();
+                    if (id.startsWith ("a_") && (id.endsWith ("_engine") || id.endsWith ("_level") || id.contains ("flt1_mode") || id.contains ("flt1_cut") || id.contains ("flt2_mode") || id.contains ("flt3_mode") || id.contains ("flt_") || id.contains ("env1_") || id.contains ("rs_model") || id.contains ("rs_exc") || (id.contains ("fx") && id.endsWith ("_type")))) std::cout << " " << id.substring (2) << "=" << q->getCurrentValueAsText();
+                }
+                std::cout << std::endl;
+            }
+        }
         loudest = jmax (loudest, peak (a));
     }
     check (broken.isEmpty() && silent.size() <= 2, "80 random sounds are finite and heard (loudest " + String (loudest, 2) + ") " + silent.joinIntoString (", "));

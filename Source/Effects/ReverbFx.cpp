@@ -13,15 +13,12 @@ float sizeFactor (float size) noexcept { return 0.35f + 1.3f * size; }
 void ReverbFx::reset (FxType t, float* memory, int size) noexcept
 {
     type = t;
-    switch (t)
-    {
-        case FxType::room:  character = 0.33f; density = 0.55f; break;
-        case FxType::hall:  character = 1.35f; density = 0.65f; break;
-        case FxType::plate: character = 0.62f; density = 0.72f; break;
-        case FxType::shimmer:
-        case FxType::warpReverb: character = 1.2f; density = 0.65f; break;
-        default: character = 1.0f; density = 0.62f; break;
-    }
+    character = 1.0f;
+    density = 0.62f;
+    if (t == FxType::room)  { character = 0.33f; density = 0.55f; }
+    if (t == FxType::hall)  { character = 1.35f; density = 0.65f; }
+    if (t == FxType::plate) { character = 0.62f; density = 0.72f; }
+    if (t == FxType::shimmer || t == FxType::warpReverb) { character = 1.2f; density = 0.65f; }
     fx::Arena arena { memory, size };
     const auto samples = [this] (float ms) { return static_cast<int> (ms * 0.001f * static_cast<float> (rate)) + 8; };
     for (int k = 0; k < kLines; ++k) arena.give (lines[k], samples (kLengths[k] * character * 1.65f + 14.0f)); // with room for movement
