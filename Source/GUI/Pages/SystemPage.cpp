@@ -24,7 +24,7 @@ SystemPage::SystemPage (State& s)
     }
     mpeInfo.setText ("Each note then has its own bend, pressure and slide (CC 74), which are sources in the MATRIX. The lower zone is led by channel 1, the upper one by 16. "
                      "In Dual mode, give Layer A channel 1 and Layer B channel 16 on the LAYERS page to play them from separate zones.", juce::dontSendNotification);
-    info.setText (juce::String ("Pentaforge ") + PENTAFORGE_VERSION + "\nFive engines, two layers, three filters, six envelopes, six LFOs and 40 modulation slots per layer\nBuilt with "
+    info.setText (juce::String ("Pentaforge ") + PENTAFORGE_VERSION + "\nFive engines, two layers, three filters, six envelopes, six LFOs, 40 modulation slots,\nan arpeggiator, a 32-step sequencer and five effects per layer, five master effects, 300 factory presets\nBuilt with "
                       + juce::SystemStats::getJUCEVersion(), juce::dontSendNotification);
     timerCallback();
     startTimerHz (10);

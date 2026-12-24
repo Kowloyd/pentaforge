@@ -213,11 +213,11 @@ void PresetsPage::resized()
     entry (nameTitle, name);
     entry (categoryTitle, category);
     entry (tagsTitle, tags);
-    const auto row = [&d] (std::initializer_list<Component*> list)
+    const auto row = [&d] (std::initializer_list<Component*> buttons)
     {
         auto line = d.removeFromTop (36);
-        const int w = line.getWidth() / static_cast<int> (list.size());
-        for (auto* c : list) c->setBounds (line.removeFromLeft (w).withTrimmedRight (6));
+        const int w = line.getWidth() / static_cast<int> (buttons.size());
+        for (auto* c : buttons) c->setBounds (line.removeFromLeft (w).withTrimmedRight (6));
         d.removeFromTop (8);
     };
     d.removeFromTop (6);

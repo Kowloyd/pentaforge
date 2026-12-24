@@ -23,6 +23,8 @@ struct EditorContext
     std::function<void (int oscillator)> editResonator;
     std::function<void (int oscillator)> editFm;
     std::function<void()> editFilters;
+    std::function<void()> editSequence;
+    std::function<void()> editEffects;
 };
 
 /** Draws the outline of a sample: the highest and lowest value under every pixel. */

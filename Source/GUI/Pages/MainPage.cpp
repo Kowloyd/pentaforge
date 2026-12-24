@@ -1,4 +1,6 @@
 #include "MainPage.h"
+#include "../../Effects/FxInfo.h"
+#include "../../Filters/Filter.h"
 
 namespace penta
 {
@@ -145,15 +147,97 @@ void RoutingPanel::paint (Graphics& g)
     }
 }
 
+PlayPanel::PlayPanel (State& s, int l, EditorContext& c)
+    : Panel ("PLAYING AND EFFECTS"), state (s), context (c), layer (l), arp (s, ids::arp (l, arp::on), "ARP"), arpMode (s, ids::arp (l, arp::mode), "Arpeggiator mode"), arpRate (s, ids::arp (l, arp::rate), "Arpeggiator rate"),
+      seqMode (s, ids::seq (l, seq::mode), "Sequencer mode"), seqRate (s, ids::seq (l, seq::rate), "Sequencer rate")
+{
+    for (Component* x : std::initializer_list<Component*> { &arp, &arpMode, &arpRate, &seqTitle, &seqMode, &seqRate, &openSequence }) addAndMakeVisible (x);
+    seqTitle.setText ("SEQ", dontSendNotification);
+    seqTitle.setFont (font (17.0f, true));
+    seqTitle.setColour (Label::textColourId, colours::dim);
+    seqTitle.setJustificationType (Justification::centred);
+    openSequence.onClick = [&c] { if (c.editSequence) c.editSequence(); };
+    for (auto& b : effects)
+    {
+        b.onClick = [&c] { if (c.editEffects) c.editEffects(); };
+        addAndMakeVisible (b);
+    }
+    startTimerHz (20);
+}
+
+void PlayPanel::refresh()
+{
+    const bool notes = currentChoice (state, ids::seq (layer, seq::mode)) == static_cast<int> (SeqMode::notes), on = currentChoice (state, ids::arp (layer, arp::on)) == 1;
+    arp.setEnabled (! notes);
+    arpMode.setEnabled (on && ! notes);
+    arpRate.setEnabled (on && ! notes);
+    seqRate.setEnabled (currentChoice (state, ids::seq (layer, seq::mode)) != 0);
+    for (int i = 0; i < kNumFxSlots; ++i)
+    {
+        const int type = currentChoice (state, ids::fx (layer, i, fxp::type));
+        effects[i].setButtonText (type == 0 ? String ("FX ") + String (i + 1) : String (fxInfo (static_cast<FxType> (type)).name));
+        effects[i].setToggleState (type != 0, dontSendNotification);
+    }
+}
+
+void PlayPanel::timerCallback()
+{
+    if (! isShowing()) return;
+    const int step = context.audio.sequencerStep[layer].load (std::memory_order_relaxed), revision = context.sequences.getRevision(), length = currentChoice (state, ids::seq (layer, seq::length));
+    if (step == shownStep && revision == shownRevision && length == shownLength) return;
+    shownStep = step;
+    shownRevision = revision;
+    shownLength = length;
+    repaint (lights);
+}
+
+void PlayPanel::paint (Graphics& g)
+{
+    Panel::paint (g);
+    const auto p = context.sequences.get (layer);
+    const auto area = lights.toFloat();
+    const float w = area.getWidth() / 16.0f, h = area.getHeight() / 2.0f;
+    for (int i = 0; i < kNumSteps; ++i)
+    {
+        const bool on = p.step[i].on > 0.5f, now = i == shownStep;
+        const auto r = Rectangle<float> (area.getX() + w * static_cast<float> (i % 16), area.getY() + h * static_cast<float> (i / 16), w, h).reduced (2.0f);
+        g.setColour ((now ? findColour (accentBrightId, true) : on ? findColour (accentId, true) : colours::well).withMultipliedAlpha (i < shownLength ? 1.0f : 0.35f));
+        g.fillRoundedRectangle (r, 2.0f);
+    }
+}
+
+void PlayPanel::resized()
+{
+    auto r = content();
+    const auto row = [&r] { const auto line = r.removeFromTop (32); r.removeFromTop (8); return line; };
+    auto a = row();
+    arp.setBounds (a.removeFromLeft (56));
+    a.removeFromLeft (8);
+    arpMode.setBounds (a.removeFromLeft (a.getWidth() / 2).withTrimmedRight (6));
+    arpRate.setBounds (a);
+    auto s = row();
+    seqTitle.setBounds (s.removeFromLeft (56));
+    s.removeFromLeft (8);
+    seqMode.setBounds (s.removeFromLeft (s.getWidth() / 2).withTrimmedRight (6));
+    seqRate.setBounds (s);
+    lights = r.removeFromTop (44);
+    r.removeFromTop (6);
+    openSequence.setBounds (r.removeFromTop (28));
+    r.removeFromTop (10);
+    const int height = r.getHeight() / 3; // the five effects in their order, two in a line
+    for (int i = 0; i < kNumFxSlots; ++i)
+        effects[i].setBounds (Rectangle<int> (r.getX() + (i % 2) * r.getWidth() / 2, r.getY() + (i / 2) * height, r.getWidth() / 2 - 4, height - 4));
+}
+
 MainPage::MainPage (State& s, int l, EditorContext& context)
-    : LayerView (s, l), routing (s, l, context), filter (title (l, "FILTER 1")), env (title (l, "AMP ENVELOPE")),
+    : LayerView (s, l), routing (s, l, context), playing (s, l, context), filter (title (l, "FILTER 1")), env (title (l, "AMP ENVELOPE")),
       response (s, l), curve (s, context, l, 0), scope (context.audio), lights (context.audio, l), mode (s, ids::filter (l, 0, flt::mode), "Model of filter 1"),
       cutoff (s, ids::filter (l, 0, flt::cutoff), "CUTOFF"), resonance (s, ids::filter (l, 0, flt::resonance), "RESONANCE"), drive (s, ids::filter (l, 0, flt::drive), "DRIVE"), envAmount (s, ids::filter (l, 0, flt::envAmount), "ENV AMT"),
       keyTrack (s, ids::filter (l, 0, flt::keyTrack), "KEY TRACK"),
       attack (s, ids::env (l, 0, env::attack), "ATTACK"), decay (s, ids::env (l, 0, env::decay), "DECAY"), sustain (s, ids::env (l, 0, env::sustain), "SUSTAIN"),
       release (s, ids::env (l, 0, env::release), "RELEASE"), velocity (s, ids::env (l, 0, env::velocity), "VELOCITY"), volume (s, ids::global (global::volume), "VOLUME")
 {
-    showIn (*this, { &routing, &filter, &env, &out });
+    showIn (*this, { &routing, &playing, &filter, &env, &out });
     showIn (filter, { &response, &mode, &allFilters, &cutoff, &resonance, &drive, &envAmount, &keyTrack });
     allFilters.onClick = [&context] { if (context.editFilters) context.editFilters(); };
     showIn (env, { &curve, &attack, &decay, &sustain, &release, &velocity });
@@ -164,6 +248,7 @@ MainPage::MainPage (State& s, int l, EditorContext& context)
 void MainPage::refresh()
 {
     routing.refresh();
+    playing.refresh();
     const bool points = currentChoice (state, ids::env (layer, 0, env::type)) == 1; // then the points replace these knobs
     for (auto* k : { &attack, &decay, &sustain, &release }) k->setEnabled (! points);
     const bool on = currentChoice (state, ids::filter (layer, 0, flt::mode)) != static_cast<int> (FilterModel::off);
@@ -179,7 +264,9 @@ void MainPage::resized()
     routing.setBounds (top.removeFromLeft (860));
     top.removeFromLeft (gap);
     filter.setBounds (top);
-    env.setBounds (r.removeFromLeft (860));
+    env.setBounds (r.removeFromLeft (500));
+    r.removeFromLeft (gap);
+    playing.setBounds (r.removeFromLeft (348));
     r.removeFromLeft (gap);
     out.setBounds (r);
 

@@ -1,6 +1,7 @@
 #pragma once
 #include "LayerView.h"
 #include "../SampleButton.h"
+#include "../MatrixControls.h"
 #include "../ShapeEditors.h"
 #include "../TableChoice.h"
 
@@ -42,6 +43,28 @@ private:
     Fader amount13;
 };
 
+/** The arpeggiator, the sequencer with its 32 lights, and the names of the effects. */
+class PlayPanel final : public Panel, private juce::Timer
+{
+public:
+    PlayPanel (State&, int layer, EditorContext&);
+    void resized() override;
+    void refresh();
+
+private:
+    void paint (juce::Graphics&) override;
+    void timerCallback() override;
+    State& state;
+    EditorContext& context;
+    const int layer;
+    Toggle arp;
+    Choice arpMode, arpRate, seqMode, seqRate;
+    juce::Label seqTitle;
+    juce::TextButton openSequence { "STEPS..." }, effects[kNumFxSlots];
+    juce::Rectangle<int> lights;
+    int shownStep = -2, shownRevision = -1, shownLength = -1;
+};
+
 class MainPage final : public LayerView
 {
 public:
@@ -51,6 +74,7 @@ public:
 private:
     void refresh() override;
     RoutingPanel routing;
+    PlayPanel playing;
     Panel filter, env, out { "OUTPUT, BOTH LAYERS" };
     FilterDisplay response;
     EnvelopeEditor curve;

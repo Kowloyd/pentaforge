@@ -21,7 +21,7 @@ namespace colours = penta::colours;
 namespace { constexpr int kScales[] { 50, 60, 75, 90, 100, 110, 125, 150 }; }
 
 PentaforgeEditor::PentaforgeEditor (PentaforgeProcessor& p)
-    : AudioProcessorEditor (p), processor (p), context { p.wavetables, p.undo, p.toGui, p.samples, p.patches, p.shapes, p.sequences, {}, {}, {}, {}, {} }, bypassAttachment (p.state, penta::ids::global (penta::global::bypass), bypass),
+    : AudioProcessorEditor (p), processor (p), context { p.wavetables, p.undo, p.toGui, p.samples, p.patches, p.shapes, p.sequences, {}, {}, {}, {}, {}, {}, {} }, bypassAttachment (p.state, penta::ids::global (penta::global::bypass), bypass),
       keyboard (p.screenKeys, p.toGui)
 {
     setLookAndFeel (&look);
@@ -65,7 +65,11 @@ PentaforgeEditor::PentaforgeEditor (PentaforgeProcessor& p)
     addLayerPage<penta::ModulationPage> ("MOD", context);
     addLayerPage<penta::MatrixPage> ("MATRIX");
     addLayerPage<penta::SequencerPage> ("SEQ", context);
+    const int sequenceIndex = pages.size() - 1;
+    context.editSequence = [this, sequenceIndex] { showPage (sequenceIndex); };
     addLayerPage<penta::FxPage> ("FX", context);
+    const int effectsIndex = pages.size() - 1;
+    context.editEffects = [this, effectsIndex] { showPage (effectsIndex); };
     addLayerPage<penta::RandomPage> ("RANDOM", p);
     addPage ("LAYERS", new penta::LayersPage (p.state));
     addPage ("PRESETS", new penta::PresetsPage (p));

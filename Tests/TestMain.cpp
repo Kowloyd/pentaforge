@@ -12,9 +12,15 @@
 #include "Core/Constants.h"
 #include "Engines/FmMatrix/FmMatrixEngine.h"
 #include "Envelopes/Envelope.h"
+#include "Effects/FxChain.h"
 #include "Filters/Filter.h"
 #include "GUI/ShapeEditors.h"
 #include "Modulation/Lfo.h"
+#include "Mpe/MpeZones.h"
+#include "Presets/FactoryPresets.h"
+#include "Randomize/ParameterLocks.h"
+#include "SampleManager/FactorySamples.h"
+#include "Sequencer/LayerSequencer.h"
 #include "Engines/Wavetable/FactoryTables.h"
 #include "GUI/Pages/WavetablePage.h"
 #include "GUI/Pages/GranularPage.h"
@@ -427,7 +433,12 @@ void testModulation()
             s (penta::osc::wave, 3); s (penta::osc::level, 0.5f); s (penta::osc::unison, 3); s (penta::osc::shaper, 2); s (penta::osc::semi, (float) (o * 5));
             s (penta::osc::sub, 0.3f); s (penta::osc::noise, 0.1f); s (penta::osc::drift, 0.3f);
         }
-        if (destination > 140)
+        if (destination > 165) for (int f = 0; f < 5; ++f) // an effect in every slot that uses all six controls
+        {
+            static constexpr int types[] { 1, 7, 13, 14, 20 }; r.set (ids::fx (0, f, penta::fxp::type), (float) types[f]); r.set (ids::fx (0, f, penta::fxp::mix), 0.6f);
+            const auto& info = penta::fxInfo ((penta::FxType) types[f]); for (int k = 0; k < 6; ++k) r.set (ids::fx (0, f, penta::fxp::c1 + k), info.control[k].unit == penta::FxUnit::sync ? 0.3f : jlimit (0.25f, 0.6f, info.control[k].positionOf (info.control[k].standard)));
+        }
+        else if (destination > 140)
         {
             for (int f = 0; f < 3; ++f) { r.set (ids::filter (0, f, penta::flt::mode), 10); r.set (ids::filter (0, f, penta::flt::cutoff), 2500); r.set (ids::filter (0, f, penta::flt::input), 6); r.set (ids::filter (0, f, penta::flt::morph), 0.2f); r.set (ids::filter (0, f, penta::flt::envAmount), 0.3f); }
             r.set (ids::env (0, 1, penta::env::sustain), 0.5f);
@@ -439,12 +450,15 @@ void testModulation()
         else if (destination > 38) for (int o = 0; o < 3; ++o) { r.set (ids::osc (0, o, penta::osc::engine), 1); r.set (ids::osc (0, o, penta::osc::warpMode), 1); r.set (ids::osc (0, o, penta::osc::position), 0.4f); r.set (ids::osc (0, o, penta::osc::spectrum), 0.6f); }
         r.set (ids::link (0, 0, false), 2); r.set (ids::link (0, 1, false), 3); r.set (ids::link (0, 2, false), 1);
         r.set (ids::mod (0, 0, penta::slot::source), (float) source); r.set (ids::mod (0, 0, penta::slot::destination), (float) destination); r.set (ids::mod (0, 0, penta::slot::amount), amount);
-        MidiBuffer m = note (50, 5, -1, 0.7f);
+        const bool mpe = source == penta::mod::mpePitch; const int channel = mpe ? 2 : 1; if (mpe) r.set (ids::global (penta::global::mpe), 1);
+        if (source >= penta::mod::lane1) { r.set (ids::seq (0, penta::seq::mode), 1); auto q = penta::SeqPattern::empty(); for (auto& row : q.lane) for (auto& x : row) x = 0.8f; r.p.sequences.set (0, q); }
+        MidiBuffer m; m.addEvent (MidiMessage::noteOn (channel, 50, 0.7f), 5);
+        m.addEvent (MidiMessage::controllerEvent (channel, 74, 110), 0); m.addEvent (MidiMessage::controllerEvent (channel, 11, 70), 0); m.addEvent (MidiMessage::aftertouchChange (channel, 50, 100), 2000); if (mpe) m.addEvent (MidiMessage::pitchWheel (2, 12000), 0);
         m.addEvent (MidiMessage::controllerEvent (1, 1, 100), 0); m.addEvent (MidiMessage::channelPressureChange (1, 90), 0); m.addEvent (MidiMessage::pitchWheel (1, 11000), 0);
         return r.run (12000, m);
     };
-    const auto plain = render (0, 0, 0), plainTable = render (0, 39, 0), plainGrains = render (0, 48, 0), plainModes = render (0, 78, 0), plainFm = render (0, 111, 0), plainFilters = render (0, 141, 0);
-    const auto test = [&] (int s, int d, StringArray& dead) { if (const float change = difference (d > 140 ? plainFilters : d > 110 ? plainFm : d > 77 ? plainModes : d > 47 ? plainGrains : d > 38 ? plainTable : plain, render (s, d, d > 77 && ! penta::mod::destinationNames()[d].contains ("spread") && ! penta::mod::destinationNames()[d].contains ("nharmonicity") && ! penta::mod::destinationNames()[d].contains ("feedback") ? -0.8f : 0.6f)); change < 0.003f) dead.add (penta::mod::sourceNames()[s] + " > " + penta::mod::destinationNames()[d] + " (" + String (change, 5) + ")"); };
+    const auto plain = render (0, 0, 0), plainTable = render (0, 39, 0), plainGrains = render (0, 48, 0), plainModes = render (0, 78, 0), plainFm = render (0, 111, 0), plainFilters = render (0, 141, 0), plainEffects = render (0, 166, 0);
+    const auto test = [&] (int s, int d, StringArray& dead) { if (const float change = difference (d > 165 ? plainEffects : d > 140 ? plainFilters : d > 110 ? plainFm : d > 77 ? plainModes : d > 47 ? plainGrains : d > 38 ? plainTable : plain, render (s, d, d > 77 && ! penta::mod::destinationNames()[d].contains ("spread") && ! penta::mod::destinationNames()[d].contains ("nharmonicity") && ! penta::mod::destinationNames()[d].contains ("feedback") ? -0.8f : 0.6f)); change < 0.003f) dead.add (penta::mod::sourceNames()[s] + " > " + penta::mod::destinationNames()[d] + " (" + String (change, 5) + ")"); };
     StringArray dead;
     for (int s = 1; s < penta::mod::sourceCount; ++s) test (s, 2, dead);
     check (dead.isEmpty(), "all " + String (penta::mod::sourceCount - 1) + " sources move the filter " + dead.joinIntoString (", "));
@@ -625,7 +639,7 @@ void testWavetablePage()
 {
     section ("Wavetable editor");
     Rig r; std::unique_ptr<AudioProcessorEditor> e (r.p.createEditor()); e->addToDesktop (0); e->setVisible (true);
-    penta::EditorContext context { r.p.wavetables, r.p.undo, r.p.toGui, r.p.samples, r.p.patches, r.p.shapes, r.p.sequences, {}, {}, {}, {}, {} }; penta::WavetablePage page (r.p.state, 0, context); e->addAndMakeVisible (page); page.setBounds (0, 0, 1464, 762);
+    penta::EditorContext context { r.p.wavetables, r.p.undo, r.p.toGui, r.p.samples, r.p.patches, r.p.shapes, r.p.sequences, {}, {}, {}, {}, {}, {}, {} }; penta::WavetablePage page (r.p.state, 0, context); e->addAndMakeVisible (page); page.setBounds (0, 0, 1464, 762);
     const auto table = [&] { return r.p.wavetables.get (0, 0); }; const auto before = table();
     std::function<Component* (Component&, bool)> find = [&] (Component& c, bool wave) -> Component* { if (wave ? dynamic_cast<penta::WaveCanvas*> (&c) != nullptr : dynamic_cast<penta::HarmonicCanvas*> (&c) != nullptr) return &c; for (auto* k : c.getChildren()) if (auto* f = find (*k, wave)) return f; return nullptr; };
     const auto drag = [&] (Component& c, Point<float> a, Point<float> b)
@@ -758,7 +772,7 @@ void testGranularPage (const File& shots)
     section ("Granular page");
     ScratchFolder scratch; Rig r; std::unique_ptr<AudioProcessorEditor> e (r.p.createEditor()); e->addToDesktop (0); e->setVisible (true);
     r.set (ids::osc (0, 0, penta::osc::engine), 2); r.set (ids::osc (0, 0, penta::osc::grPosition), 0.4f); r.set (ids::osc (0, 0, penta::osc::grPosRandom), 0.2f);
-    penta::EditorContext context { r.p.wavetables, r.p.undo, r.p.toGui, r.p.samples, r.p.patches, r.p.shapes, r.p.sequences, {}, {}, {}, {}, {} }; penta::GranularPage page (r.p.state, 0, context); e->addAndMakeVisible (page); page.setBounds (0, 0, 1464, 762);
+    penta::EditorContext context { r.p.wavetables, r.p.undo, r.p.toGui, r.p.samples, r.p.patches, r.p.shapes, r.p.sequences, {}, {}, {}, {}, {}, {}, {} }; penta::GranularPage page (r.p.state, 0, context); e->addAndMakeVisible (page); page.setBounds (0, 0, 1464, 762);
     const auto map = [&] { return r.p.samples.get (0, 0); };
     const auto one = writeTone (scratch.dir, "Low glide.wav", 110, 2.0, 44100, true, 1.0), two = writeTone (scratch.dir, "High.wav", 440, 0.5);
     page.addFiles ({ one }, true); check (map() != nullptr && map()->zones.size() == 1, "loading a file: " + page.getStatus());
@@ -847,6 +861,8 @@ void testFmMatrix()
 }
 
 #include "ModulationTests.h"
+#include "PlayingTests.h"
+#include "EffectTests.h"
 
 void testSampleLibrary()
 {
@@ -927,6 +943,7 @@ void testRealtime()
         r.set (ids::mode, (float) (i / 50 % 2)); r.set (ids::osc (0, 1, penta::osc::level), 0.5f); r.set (ids::link (0, 0, false), (float) (i / 20 % 7));
         r.set (ids::osc (0, 0, penta::osc::shaper), (float) (i / 30 % 4)); r.set (ids::osc (0, 0, penta::osc::unison), (float) (1 + i % 8)); r.set (ids::mod (0, 0, penta::slot::source), (float) (i % 9)); r.set (ids::mod (0, 0, penta::slot::destination), (float) (i % 141)); r.set (ids::mod (0, 0, penta::slot::amount), 0.5f);
         r.set (ids::oscWave, (float) (i % 4)); r.set (ids::filterMode, (float) (i / 4 % 14)); r.set (ids::filter (0, 1 + i % 2, penta::flt::mode), (float) (i / 3 % 14)); r.set (ids::filterRouting (0), (float) (i / 7 % 4));
+        r.set (ids::fx (i % 3, i % 5, penta::fxp::type), (float) (i * 5 % 24)); r.set (ids::arp (0, penta::arp::on), (float) (i / 40 % 2)); r.set (ids::seq (0, penta::seq::mode), (float) (i / 60 % 3)); r.set (ids::global (penta::global::mpe), (float) (i / 90 % 4));
         r.set (ids::mod (0, 8 + i % 32, penta::slot::source), (float) (i % 20)); r.set (ids::mod (0, 8 + i % 32, penta::slot::destination), (float) (i * 7 % 166)); r.set (ids::mod (0, 8 + i % 32, penta::slot::amount), 0.2f); r.set (ids::env (0, i % 6, penta::env::type), (float) (i / 11 % 2)); r.set (ids::lfo (0, i % 6, penta::lfo::shape), (float) (i % 9));
         AllocationGuard guard; r.p.processBlock (b, m); hits += guard.count();
     }
@@ -941,6 +958,30 @@ void testParameters()
     {
         const auto id = dynamic_cast<RangedAudioParameter*> (base)->getParameterID();
         const auto family = id.substring (2), kind = family.substring (0, 3);
+        const bool rack = id.contains ("_fx"), playing = id.contains ("_arp_") || id.contains ("_seq_") || id.contains ("_clock_");
+        if (id.startsWith ("g_mpe") || rack || playing) // what is played, and effects
+        {
+            const int l = id.startsWith ("b") ? 1 : 0, slot = rack ? id.fromFirstOccurrenceOf ("_fx", false, false).getIntValue() - 1 : 0, chain = id.startsWith ("m_") ? 2 : l;
+            const auto small = [&] (bool changed)
+            {
+                Rig r; r.set (ids::mode, 1); r.set (ids::osc (1 - l, 0, penta::osc::level), 0); r.set (ids::osc (l, 0, penta::osc::octave), 1);
+                if (rack) { r.set (ids::fx (chain, slot, penta::fxp::type), 14); r.set (ids::fx (chain, slot, penta::fxp::mix), 0.6f); }
+                if (id.contains ("_arp_")) r.set (ids::arp (l, penta::arp::on), 1);
+                if (playing) { r.set (ids::arp (l, penta::arp::rate), 10); r.set (ids::seq (l, penta::seq::rate), 10); r.set (ids::seq (l, penta::seq::length), 3); }
+                if (id.contains ("_seq_") || id.contains ("_clock_")) { r.set (ids::seq (l, penta::seq::mode), 2); auto q = penta::SeqPattern::empty(); for (int i = 0; i < 32; ++i) { q.step[i].on = 1; q.step[i].note = (float) (i % 7 * 2); } r.p.sequences.set (l, q); }
+                if (id.contains ("tempo")) r.set (ids::clock (l, penta::clk::source), 1);
+                if (id == "g_mpe_upper") r.set (ids::global (penta::global::mpe), 2); else if (id.startsWith ("g_mpe_")) r.set (ids::global (penta::global::mpe), 1);
+                if (id == "g_mpe_lower") r.set (id, 3); if (id == "g_mpe_upper") r.set (id, 14);
+                if (changed) { auto* q = r.p.state.getParameter (id); q->setValueNotifyingHost (id == "g_mpe_mode" ? q->convertTo0to1 (1) : q->getValue() > 0.5f ? 0.1f : 0.9f); }
+                MidiBuffer m; const int channel = id == "g_mpe_lower" ? 8 : id.startsWith ("g_mpe") ? 3 : 1; m.addEvent (MidiMessage::pitchWheel (channel, 9000), 0); m.addEvent (MidiMessage::pitchWheel (id == "g_mpe_upper" ? 16 : channel == 1 ? 1 : 1, 10500), 0);
+                for (int k : { 45, 52, 57 }) { m.addEvent (MidiMessage::noteOn (channel, k, k == 52 ? 0.5f : 0.9f), 100); m.addEvent (MidiMessage::noteOff (channel, k), 20000); }
+                return r.run (30000, m);
+            };
+            const float d = difference (small (false), small (true)); ++count;
+            if (d < 0.005f) dead.add (id + " (" + String (d, 4) + ")");
+            if (d < weakest) { weakest = d; weakestID = id; }
+            continue;
+        }
         if (kind == "flt" || kind == "env" || kind == "lfo" || kind == "mod") // small patches, each family with one reference
         {
             const int l = id.startsWith ("a") ? 0 : 1, number = family.substring (3).getIntValue() - 1;
@@ -1091,6 +1132,8 @@ void testEditor (const File& shots)
     r.set (ids::filter (0, 0, penta::flt::envAmount), 0.3f); r.set (ids::filter (0, 1, penta::flt::mode), 8); r.set (ids::filter (0, 1, penta::flt::cutoff), 1400); r.set (ids::filter (0, 1, penta::flt::resonance), 0.6f);
     r.set (ids::filterRouting (0), 1); r.set (ids::env (0, 0, penta::env::type), 1); r.set (ids::env (0, 0, penta::env::loop), 1); r.set (ids::lfo (0, 0, penta::lfo::shape), 8);
     { auto s = r.p.shapes.get (0); for (int i = 0; i < 64; ++i) s.lfo[0][i] = i < 16 ? (float) i / 16.0f : i < 40 ? 0.5f : -0.6f; r.p.shapes.set (0, s); }
+    r.set (ids::seq (0, penta::seq::mode), 2); { auto q = penta::SeqPattern::empty(); Random dice (4); q.randomise (dice, 0.5f, 0.3f); r.p.sequences.set (0, q); }
+    for (int f = 0; f < 4; ++f) { static constexpr int types[] { 15, 11, 8, 3 }; r.set (ids::fx (0, f, penta::fxp::type), (float) types[f]); } r.set (ids::fx (2, 0, penta::fxp::type), 22);
     useResonator (r, 1, penta::ResonatorModel::bell, penta::Exciter::mallet); useSample (r, 2, toneMap(), 0); useTable (r, 0, 9, 0.35f); r.set (ids::osc (0, 0, penta::osc::warpMode), 1);
     MessageManager::getInstance()->runDispatchLoopUntil (300);
     const auto enabled = [&] (const String& id) { std::function<bool (Component&)> find = [&] (Component& c) { if (c.getComponentID() == id && c.isShowing()) return c.isEnabled(); for (auto* k : c.getChildren()) if (find (*k)) return true; return false; }; return find (*e); };
@@ -1115,7 +1158,7 @@ void testSpeed()
     struct Case { const char* name; int oscs, unison, link; bool shaper; double limit; };
     for (const auto& c : { Case { "one oscillator", 1, 1, 0, false, 10 }, Case { "three oscillators", 3, 1, 0, false, 15 }, Case { "three oscillators, unison 8", 3, 8, 0, false, 50 },
                            Case { "PM routing", 3, 1, 2, false, 50 }, Case { "cross modulation", 3, 1, 5, false, 70 }, Case { "unison 8, PM, shapers (budget limits)", 3, 8, 2, true, 60 },
-                           Case { "unison 8, cross, shapers (worst case)", 3, 8, 5, true, 95 }, Case { "wavetable, three oscillators", -3, 1, 0, false, 30 }, Case { "wavetable, unison 8, PM, shapers", -3, 8, 2, true, 85 }, Case { "granular, three dense clouds", -9, 1, 0, false, 60 }, Case { "resonator, three full bodies", -12, 1, 0, false, 60 }, Case { "FM Matrix, one with six operators", -21, 1, 0, false, 40 }, Case { "FM Matrix, three with six operators", -23, 1, 0, false, 90 }, Case { "FM Matrix, three with loops between operators", -24, 1, 0, false, 140 }, Case { "three ladder filters", -31, 1, 0, false, 80 }, Case { "40 slots, three linear filters", -41, 1, 0, false, 40 } })
+                           Case { "unison 8, cross, shapers (worst case)", 3, 8, 5, true, 95 }, Case { "wavetable, three oscillators", -3, 1, 0, false, 30 }, Case { "wavetable, unison 8, PM, shapers", -3, 8, 2, true, 85 }, Case { "granular, three dense clouds", -9, 1, 0, false, 60 }, Case { "resonator, three full bodies", -12, 1, 0, false, 60 }, Case { "FM Matrix, one with six operators", -21, 1, 0, false, 40 }, Case { "FM Matrix, three with six operators", -23, 1, 0, false, 90 }, Case { "FM Matrix, three with loops between operators", -24, 1, 0, false, 140 }, Case { "three ladder filters", -31, 1, 0, false, 80 }, Case { "40 slots, three linear filters", -41, 1, 0, false, 40 }, Case { "ten effects at once", -51, 1, 0, false, 60 } })
     {
         Rig r (48000, 256); MidiBuffer m; r.set (ids::sustain, 1);
         for (int i = 0; i < 16; ++i) m.addEvent (MidiMessage::noteOn (1, 36 + i * 3, 1.0f), 0);
@@ -1135,6 +1178,7 @@ void testSpeed()
                 r.set (ids::mod (0, s, penta::slot::source), (float) (1 + s % 19)); r.set (ids::mod (0, s, penta::slot::destination), (float) (s % 2 ? 2 : 9 + s)); r.set (ids::mod (0, s, penta::slot::amount), 0.1f);
                 r.set (ids::mod (0, s, penta::slot::curve), 0.3f); r.set (ids::mod (0, s, penta::slot::lag), 0.1f);
             }
+        if (c.oscs == -51) for (int f = 0; f < 5; ++f) { static constexpr int own[] { 14, 11, 10, 6, 5 }, all[] { 19, 23, 22, 3, 8 }; r.set (ids::fx (0, f, penta::fxp::type), (float) own[f]); r.set (ids::fx (2, f, penta::fxp::type), (float) all[f]); r.set (ids::filter (0, f % 3, penta::flt::mode), 13); }
         r.run (4800, m);
         double load = 1.0e9; // the best of three seconds: other programs on the machine only ever add time
         for (int second = 0; second < 3; ++second) { const auto t0 = Time::getMillisecondCounterHiRes(); r.run (48000); load = jmin (load, (Time::getMillisecondCounterHiRes() - t0) / 10.0); }
@@ -1148,12 +1192,15 @@ int main (int argc, char** argv)
     ScopedJuceInitialiser_GUI gui;
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "exchange") { testTableExchange (25, 1); return failures; } // for memory checkers
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "pages") { const File f (File::getCurrentWorkingDirectory().getChildFile (argc > 1 ? argv[1] : ".")); testEditor (f); testGranularPage (f); return failures; } // quick pictures
+    if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "playing") { testArpeggiator(); testSequencer(); testMpe(); return failures; }
+    if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "effects") { testEffects(); return failures; }
+    if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "presets") { testFactorySamples(); testPresets(); testRandomizer(); return failures; }
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "modulation") { testModulation(); testFilters(); testModulators(); testStructure(); testSpeed(); return failures; }
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "speed") { testSpeed(); return failures; }
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "state") { testState(); return failures; }
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "parameters") { testParameters(); return failures; }
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "fm") { testModulation(); testFmMatrix(); testSpeed(); return failures; }
-    testTuning(); testAliasing(); testNonlinearAliasing(); testBlockSizes(); testBlockSizesRich(); testNotes(); testLayers(); testModulation(); testClicks(); testStructure(); testPhase1(); testPhase2(); testWavetableSound(); testTableExchange(); testWavetableTools(); testWavetablePage(); testWavetableState(); testGranularSound(); testSampleLibrary(); testResonator(); testFmMatrix(); testFilters(); testModulators(); testGranularPage (argc > 1 ? File::getCurrentWorkingDirectory().getChildFile (argv[1]) : File()); testStability(); testRealtime();
+    testTuning(); testAliasing(); testNonlinearAliasing(); testBlockSizes(); testBlockSizesRich(); testNotes(); testLayers(); testModulation(); testClicks(); testStructure(); testPhase1(); testPhase2(); testWavetableSound(); testTableExchange(); testWavetableTools(); testWavetablePage(); testWavetableState(); testGranularSound(); testSampleLibrary(); testResonator(); testFmMatrix(); testFilters(); testModulators(); testArpeggiator(); testSequencer(); testMpe(); testEffects(); testFactorySamples(); testPresets(); testRandomizer(); testGranularPage (argc > 1 ? File::getCurrentWorkingDirectory().getChildFile (argv[1]) : File()); testStability(); testRealtime();
     testParameters(); testState(); testEditor (argc > 1 ? File::getCurrentWorkingDirectory().getChildFile (argv[1]) : File()); testSpeed();
     std::cout << "\n" << checks - failures << " of " << checks << " checks passed" << std::endl;
     return failures == 0 ? 0 : 1;
