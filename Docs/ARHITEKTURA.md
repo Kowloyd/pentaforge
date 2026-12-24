@@ -56,9 +56,9 @@ Najveći rizik je broj izvora: 16 glasova x 3 oscilatora = 48, a kod FM Matrix e
 | 5 | Resonator | **Urađeno.** Dodata je i veza Feed |
 | 6 | FM Matrix | **Urađeno.** Podešavanja operatora čuvaju se u projektu, van parametara |
 | 7 | Svi modeli filtera, 6 envelopa i 6 LFO-a po sloju, cijela matrica | **Urađeno.** MPE izvori i sekvencer dolaze u matricu sa fazom 8, efekti sa fazom 9 |
-| 8 | MPE, arpeggiator, sekvencer | |
-| 9 | Efekti, randomize, preseti | |
-| 10 | Optimizacija, završni testovi, sve platforme | GUI je već urađen po fazama |
+| 8 | MPE, arpeggiator, sekvencer | Kod je napisan, **nije kompajliran** |
+| 9 | Efekti, randomize, preseti | Kod je napisan, **nije kompajliran** |
+| 10 | Optimizacija, završni testovi, sve platforme | Stranice, testovi i dokumentacija su napisani. **Ostaje:** kompajliranje, popravke, mjerenje i optimizacija |
 
 ## Wavetable
 
@@ -98,6 +98,38 @@ Najveći rizik je broj izvora: 16 glasova x 3 oscilatora = 48, a kod FM Matrix e
 - Operatori se računaju od 6 ka 1. Veza sa višeg na niži broj nema kašnjenja i računa se u blokovima.
   Veza sa nižeg na viši kasni 4 uzorka na povećanoj frekvenciji (oko 0,02 ms), pa su i zatvorene petlje moguće.
 - Engine uvijek radi sa povećanom frekvencijom uzorkovanja. Zalutale komponente su ispod -100 dB u testu sa tri operatora u nizu.
+
+## Sviranje: MPE, arpeggiator, sekvencer
+
+- `MpeZones` zna koji kanal pripada kojoj zoni. Glas uzima izraze sa svog kanala i sa glavnog kanala zone. Kad se tipka pusti, zadržava posljednje vrijednosti.
+- `LayerSequencer` sadrži arpeggiator i sekvencer jednog sloja. Radi na audio niti i javlja koliko uzoraka ima do sljedećeg događaja,
+  pa `SynthEngine` dijeli blok baš na tom mjestu. Note zato počinju tačno na svom uzorku.
+- Dok pjesma svira, mreža koraka pripada pjesmi. Inače počinje sa prvom tipkom.
+- Note koje pravi sekvencer imaju svoj broj, pa ih gasi samo on, a ne puštanje iste tipke.
+- `SharedStore` čuva veće skupove podataka u projektu i daje ih audio niti bez zaključavanja.
+
+## Efekti
+
+- `FxChain` ima pet `FxSlot` mjesta. Svako mjesto ima sve porodice efekata i jednu zajedničku memoriju, pa promjena efekta ne alocira.
+  Memorija se čisti u djelovima, dok se zvuk stiša i vrati.
+- Šest kontrola ima položaj od 0 do 1. `FxInfo` kaže šta položaj znači za svaki efekat, a isti opis koriste zvuk, ekran, Randomize i preseti.
+- Efektima sloja iz matrice upravlja najnovija nota tog sloja.
+- Lanac se odmara kad ništa ne ulazi i ništa ne odzvanja.
+- Memorija: oko 12 MB na 48 kHz i 47 MB na 192 kHz za svih 15 mjesta.
+
+## Preseti i Randomize
+
+- Preset je isti zapis kao projekat, bez podešavanja instrumenta: jačina, štim, polifonija, opseg pitch benda i MPE ostaju kakvi jesu.
+- `FactoryPresets` čita tekst ugrađen u plugin. `FactorySamples` računa zvukove za Granular iz formula, pa fabričkim presetima ne trebaju fajlovi.
+- Učitavanje preseta i Randomize su po jedan korak za Undo.
+
+## Poznata ograničenja faza 8 i 9
+
+- MPE zone se biraju u SYSTEM; poruke kojima ih kontroler sam podešava (MCM) i opseg benda preko RPN-a se ne čitaju.
+- Arpeggiator miruje dok sekvencer svira note.
+- Sekvencer sa više pritisnutih tipki prati posljednju.
+- Start „Song“ traži sat domaćina; u Standalone verziji koristite „Keys“.
+- Glavni efekti se ne mogu modulisati iz matrice, ali se mogu automatizovati iz DAW-a.
 
 ## Filteri i modulacija
 

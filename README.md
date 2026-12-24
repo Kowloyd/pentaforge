@@ -1,6 +1,9 @@
-# Pentaforge 0.7.0 (faza 7)
+# Pentaforge 0.10.0 (faze 8, 9 i 10)
 
 Softverski sintisajzer za ličnu upotrebu: C++17, JUCE 9.0.7, CMake. Radno ime.
+
+> **Status:** faze 1 do 7 su kompajlirane i testirane na Windowsu, macOS-u i Linuxu (verzija 0.7.0).
+> Kod faza 8, 9 i 10 je napisan, ali **još nije kompajliran ni testiran**. Dok build ne prođe, računajte na greške.
 
 ## Šta radi
 
@@ -17,9 +20,15 @@ Softverski sintisajzer za ličnu upotrebu: C++17, JUCE 9.0.7, CMake. Radno ime.
 - **Tri filtera po sloju**, 13 modela: LP 12/24/36, HP 12/24, BP, Notch, Comb, Formant, Ladder, State variable, SEM i Diode ladder; drive, ulazni i izlazni nivo, envelope i praćenje klavijature; serijski, paralelno ili dva hibridna rasporeda
 - **Šest envelopa po sloju:** AHDSR sa krivinom, petljom i jačinom udarca, ili crtani sa najviše 16 tačaka
 - **Šest LFO-a po sloju:** devet oblika uključujući crtani, sinhronizacija sa tempom i mjestom u pjesmi, faza, delay, fade in, one shot, smoothing
-- **Modulaciona matrica:** 40 slotova po sloju, 19 izvora i 165 odredišta; svaki slot ima jačinu, polaritet, krivinu, lag i prekidač
+- **Modulaciona matrica:** 40 slotova po sloju, 27 izvora i 200 odredišta; svaki slot ima jačinu, polaritet, krivinu, lag i prekidač
+- **MPE:** donja, gornja ili obje zone; visina, pritisak i slide za svaku notu, kao izvori u matrici
+- **Arpeggiator** po sloju: Up, Down, Up/Down, Random, As played i Chord; 1 do 4 oktave, gate, swing, Hold, Latch, obrasci jačine
+- **Sekvencer sa 32 koraka** po sloju: nota, jačina, gate, vjerovatnoća, ratchet, akcenat, glide i fina visina, četiri trake automatizacije, snimanje sa klavijature, čuvanje obrazaca
+- **Efekti:** 23 vrste, pet mjesta po sloju i pet za cijeli instrument; redoslijed se mijenja, svaki radi na cijelom zvuku, sredini, stranama ili jednom kanalu
+- **Randomize** po djelovima, sa zaključavanjem parametara (desni klik na dugme)
+- **Preseti:** 300 fabričkih u devet kategorija, sopstveni bez ograničenja, pretraga, oznake, omiljeni, uvoz, izvoz i poređenje dva zvuka
 - MIDI: note, sustain pedala, pitch bend, mod wheel, aftertouch (kanalni i po noti)
-- 1256 parametara, čuvanje u projektu, Undo/Redo, bypass, prozor od 50 % do 150 %
+- 1429 parametara, čuvanje u projektu, Undo/Redo, bypass, prozor od 50 % do 150 %
 
 Projekti iz ranijih verzija otvaraju se i zvuče isto; uklonjen je samo nečujni DC pomak kod shapera. Sopstvene tabele se čuvaju u samom projektu.
 Sampleovi se ne čuvaju u projektu, već samo putanja do njih. Ako neki nedostaje, plugin to javlja i pamti podešavanja.
@@ -28,10 +37,9 @@ COLLECT ih kopira u vaš folder, a PACKAGE ih pakuje u jedan `.pentasamples` faj
 Tabele i sampleovi su u folderima `Pentaforge/Wavetables` i `Pentaforge/Samples`: na Windowsu u `%APPDATA%`,
 na macOS-u u `~/Library/Application Support`, na Linuxu u `~/.config`.
 
-## Šta još ne postoji
+Preseti su u folderu `Pentaforge/Presets`, a obrasci sekvencera u `Pentaforge/Patterns`, na istom mjestu kao tabele i sampleovi.
 
-MPE, arpeggiator, sekvencer, efekti, randomize i preseti.
-U interfejsu ih nema dok ne prorade. Raspored je u `Docs/ARHITEKTURA.md`.
+Fabričke presete piše `Tools/make_presets.py` u `Resources/FactoryPresets.txt`. Napravljeni su po receptima i niko ih još nije preslušao.
 
 ## Kompajliranje
 
