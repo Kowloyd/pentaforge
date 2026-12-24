@@ -169,6 +169,8 @@ void WaveformDisplay::draw (Graphics& g, Rectangle<float> r, const LayerValues& 
     });
 }
 
+namespace { constexpr int kPoints = 280, kLength = 16384; } // frequencies, and samples of the answer
+
 void FilterDisplay::draw (Graphics& g, Rectangle<float> r, const LayerValues& v)
 {
     constexpr double rate = 96000.0;
@@ -199,8 +201,7 @@ void FilterDisplay::draw (Graphics& g, Rectangle<float> r, const LayerValues& v)
         if (models[f] != FilterModel::off) ++used;
     }
 
-    // Decibels at 280 frequencies, from the answer to one quiet sample.
-    constexpr int kPoints = 280, kLength = 16384;
+    // Decibels at many frequencies, from the answer to one quiet sample.
     const auto measure = [&] (const FilterModel* m, FilterRouting routing)
     {
         FilterBank bank;

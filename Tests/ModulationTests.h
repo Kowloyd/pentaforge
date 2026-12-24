@@ -15,7 +15,7 @@ void testFilters()
     constexpr double rate = 192000;
     const auto serial = FilterRouting::serial;
     // Gain in dB at some frequencies, from the answer to one quiet sample.
-    const auto gains = [] (std::vector<F> models, FilterRouting routing, std::vector<FilterFrame> frames, const std::vector<double>& hz)
+    const auto gains = [&] (std::vector<F> models, FilterRouting routing, std::vector<FilterFrame> frames, const std::vector<double>& hz)
     {
         models.resize (3, F::off);
         frames.resize (3);
