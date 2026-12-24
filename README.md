@@ -27,7 +27,7 @@ Potrebni su Git i CMake 3.22 ili noviji. JUCE se preuzima sam pri prvom pokretan
 pa u „Developer PowerShell“ prozoru:
 
     cmake -S . -B build
-    cmake --build build --config Release --parallel
+    cmake --build build --config Release --parallel 4
 
 Kopirajte `build\Pentaforge_artefacts\Release\VST3\Pentaforge.vst3`
 u `C:\Program Files\Common Files\VST3`.
@@ -35,7 +35,7 @@ u `C:\Program Files\Common Files\VST3`.
 **macOS:** instalirajte Xcode, pa u Terminalu:
 
     cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DPENTAFORGE_INSTALL_PLUGIN=ON
-    cmake --build build --parallel
+    cmake --build build --parallel 4
 
 VST3 i AU se sami kopiraju u `~/Library/Audio/Plug-Ins`.
 
@@ -44,12 +44,12 @@ VST3 i AU se sami kopiraju u `~/Library/Audio/Plug-Ins`.
     sudo apt install build-essential cmake git libasound2-dev libfreetype-dev libfontconfig1-dev \
         libx11-dev libxext-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
     cmake -S . -B build -DPENTAFORGE_INSTALL_PLUGIN=ON
-    cmake --build build --parallel
+    cmake --build build --parallel 4
 
 VST3 se kopira u `~/.vst3`. Bez ALSA paketa standalone verzija se preskače.
 
 **Bez lokalnog kompajliranja:** stavite projekat u GitHub repozitorijum. `.github/workflows/build.yml`
-pravi verzije za sva tri sistema, a rezultat se preuzima sa stranice Actions.
+pravi verzije za Windows i Linux, a rezultat se preuzima sa stranice Actions.
 
 ## Testovi
 
