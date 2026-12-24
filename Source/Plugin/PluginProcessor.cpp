@@ -39,6 +39,12 @@ void PentaforgeProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& 
     parameters.read (synth.values());
     synth.valuesChanged();
     synth.setTables (wavetables.acquire());
+    synth.setSamples (samples.acquire());
+    double tempo = 120.0; // when the host does not say
+    if (auto* transport = getPlayHead())
+        if (const auto position = transport->getPosition())
+            if (const auto bpm = position->getBpm()) tempo = *bpm;
+    synth.setTempo (tempo);
     const int total = buffer.getNumSamples();
 
     penta::NoteQueue::Event key;
@@ -82,6 +88,7 @@ void PentaforgeProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& 
         for (int ch = 2; ch < buffer.getNumChannels(); ++ch) buffer.clear (ch, 0, total);
     }
     wavetables.release();
+    samples.release();
     midi.clear();
 
     toGui.activeVoices.store (synth.voices.countActive(), std::memory_order_relaxed);
@@ -104,6 +111,8 @@ void PentaforgeProcessor::getStateInformation (MemoryBlock& dest)
     tree.setProperty ("editorScale", editorScale.load(), nullptr);
     tree.removeChild (tree.getChildWithName (penta::WavetableStore::kTreeType), nullptr);
     tree.appendChild (wavetables.save(), nullptr);
+    tree.removeChild (tree.getChildWithName (penta::SampleStore::kTreeType), nullptr);
+    tree.appendChild (samples.save(), nullptr);
     if (const auto xml = tree.createXml()) copyXmlToBinary (*xml, dest);
 }
 
@@ -115,11 +124,13 @@ void PentaforgeProcessor::setStateInformation (const void* data, int size)
     auto tree = ValueTree::fromXml (*xml);
     editorScale = static_cast<float> (tree.getProperty ("editorScale", 0.0f));
     {
-        const auto problems = wavetables.load (tree.getChildWithName (penta::WavetableStore::kTreeType)); // projects before version 2 have none
+        auto problems = wavetables.load (tree.getChildWithName (penta::WavetableStore::kTreeType)); // projects before version 2 have none
+        problems.addArray (samples.load (tree.getChildWithName (penta::SampleStore::kTreeType)));
         const ScopedLock s (problemLock);
         loadProblems = problems;
     }
-    tree.removeChild (tree.getChildWithName (penta::WavetableStore::kTreeType), nullptr); // held by the store, not by the parameters
+    tree.removeChild (tree.getChildWithName (penta::WavetableStore::kTreeType), nullptr); // held by the stores, not by the parameters
+    tree.removeChild (tree.getChildWithName (penta::SampleStore::kTreeType), nullptr);
     state.replaceState (tree);
     undo.clear();
 }

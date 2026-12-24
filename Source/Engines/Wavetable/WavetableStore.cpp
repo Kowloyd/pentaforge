@@ -122,7 +122,7 @@ StringArray WavetableStore::load (const ValueTree& root)
                 {
                     const int i = FactoryTables::names().indexOf (node.getProperty ("factory").toString());
                     if (i >= 0) table = FactoryTables::get (i);
-                    else problems.add ("Factory wavetable \"" + name + "\" is not in this version");
+                    else problems.add ("Factory wavetable \"" + name + "\" is not in this version. The first factory table is used instead.");
                 }
                 else
                 {
@@ -150,7 +150,7 @@ StringArray WavetableStore::load (const ValueTree& root)
                         }
                     }
                     if (good) table = t;
-                    else problems.add ("Wavetable \"" + name + "\" in this project is damaged");
+                    else problems.add ("Wavetable \"" + name + "\" in this project is damaged. The first factory table is used instead.");
                 }
             }
             set (l, o, table);

@@ -1,5 +1,6 @@
 #pragma once
 #include "LayerView.h"
+#include "../SampleButton.h"
 #include "../TableChoice.h"
 
 namespace penta
@@ -20,6 +21,7 @@ private:
         WaveformDisplay display;
         Choice engine, wave, output;
         TableChoice table;
+        SampleButton sample;
         Knob level;
         juce::Rectangle<int> area;
     };

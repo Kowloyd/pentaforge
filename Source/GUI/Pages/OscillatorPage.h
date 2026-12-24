@@ -1,5 +1,6 @@
 #pragma once
 #include "LayerView.h"
+#include "../SampleButton.h"
 #include "../TableChoice.h"
 
 namespace penta
@@ -22,11 +23,12 @@ private:
         WaveformDisplay display;
         ChoiceRow engine, wave, shaper, output;
         TableChoice table;
+        SampleButton sample;
         juce::TextButton edit { "EDIT" };
-        Choice warp, frames;
+        Choice warp, frames, grainMode, grainSync;
         juce::OwnedArray<Knob> knobs;
-        juce::Label shaperTitle, outputTitle, warpTitle, framesTitle;
-        bool usesTable = false;
+        juce::Label shaperTitle, outputTitle, warpTitle, framesTitle, grainModeTitle, grainSyncTitle;
+        EngineType shown = EngineType::virtualAnalog;
     };
     void refresh() override;
     juce::OwnedArray<Strip> strips;

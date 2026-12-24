@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Pentaforge VERSION 0.3.0 LANGUAGES C CXX)
+project(Pentaforge VERSION 0.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -39,10 +39,14 @@ target_sources(PentaforgeShared INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/SynthEngine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/EngineFactory.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/CyclicEngine.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/OscillatorColour.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/Granular/GranularEngine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/Wavetable/FactoryTables.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/Wavetable/WavetableBank.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/Wavetable/WavetableEngine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/Wavetable/WavetableStore.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/SampleManager/SampleLibrary.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/SampleManager/SampleStore.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/WavetableEditor/Formula.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/WavetableEditor/WavetableTools.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/VirtualAnalog/BandlimitedTables.cpp
@@ -55,11 +59,13 @@ target_sources(PentaforgeShared INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Displays.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/KeyboardView.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/TableChoice.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/SampleButton.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/MainPage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/OscillatorPage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/ModulationPage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/LayersPage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/WavetablePage.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/GranularPage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/SystemPage.cpp)
 target_include_directories(PentaforgeShared INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
 target_compile_definitions(PentaforgeShared INTERFACE

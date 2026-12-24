@@ -31,6 +31,11 @@ void SynthEngine::setTables (const WavetableStore::InUse& t) noexcept
     for (int l = 0; l < kNumLayers; ++l) { layers[l].tables = t.now[l]; layers[l].previousTables = t.previous[l]; }
 }
 
+void SynthEngine::setSamples (const SampleStore::InUse& s) noexcept
+{
+    for (int l = 0; l < kNumLayers; ++l) { layers[l].samples = s.now[l]; layers[l].previousSamples = s.previous[l]; }
+}
+
 void SynthEngine::noteOn (int key, int channel, float velocity, bool ignoreLayerChannel) noexcept
 {
     const int strength = juce::roundToInt (velocity * 127.0f);
@@ -86,6 +91,11 @@ Frame SynthEngine::targetFor (int l) const noexcept
         set (fr::sub, p[osc::sub]);       set (fr::noise, p[osc::noise]);   set (fr::detune, p[osc::detune]);
         set (fr::spread, p[osc::spread]); set (fr::drift, p[osc::drift]);   set (fr::drive, p[osc::drive]);
         set (fr::position, p[osc::position]); set (fr::spectrum, p[osc::spectrum]); set (fr::warp, p[osc::warpAmount]);
+        set (fr::grPosition, p[osc::grPosition]);       set (fr::grSpeed, p[osc::grSpeed]);
+        set (fr::grSize, std::log2 (p[osc::grSize]));   set (fr::grDensity, std::log2 (p[osc::grDensity]));
+        set (fr::grPosRandom, p[osc::grPosRandom]);     set (fr::grPitch, p[osc::grPitch]);
+        set (fr::grPitchRandom, p[osc::grPitchRandom]); set (fr::grScatter, p[osc::grScatter]);
+        set (fr::grSpread, p[osc::grSpread]);           set (fr::grShape, p[osc::grShape]);
     }
     for (int k = 0; k < kNumLinks; ++k) f[(size_t) (fr::link + k)] = v.linkAmount[k];
     f[fr::cutoff] = std::log2 (v.filter[flt::cutoff]);

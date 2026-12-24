@@ -16,6 +16,7 @@ public:
     void noteOff (int key, int channel) noexcept;
     void setSustain (int channel, bool down) noexcept;
     void setPolyPressure (int key, int channel, float) noexcept;
+    void setTempo (double bpm) noexcept { tempo = bpm; }
     ChannelState& channel (int number) noexcept { return channels[index (number)]; }
     void releaseAll (int channel) noexcept;  // channel 0: all channels
     void silenceAll (int channel) noexcept;
@@ -31,7 +32,7 @@ private:
     std::array<Voice, kMaxVoices> voices;
     std::array<ChannelState, kNumMidiChannels> channels;
     int first[kNumLayers] { 0, kMaxVoices }, last[kNumLayers] { kMaxVoices, kMaxVoices };
-    double sampleRate = 44100.0;
+    double sampleRate = 44100.0, tempo = 120.0;
     juce::uint32 counter = 0;
 };
 }

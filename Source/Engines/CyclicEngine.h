@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include "OscillatorEngine.h"
+#include "OscillatorColour.h"
 
 namespace penta
 {
@@ -16,24 +16,12 @@ inline std::uint64_t widenPhase (std::uint32_t p) noexcept { return static_cast<
 class CyclicEngine : public OscillatorEngine
 {
 public:
-    void prepare (double rate) override { sampleRate = rate; }
+    void prepare (double rate) override { sampleRate = rate; colour.prepare (rate); }
     void noteOn (float startPhase, unsigned seed) noexcept final;
     void beginBlock (const OscillatorBlock&) noexcept final;
     void process (const OscillatorInputs&, float*, float*, float*, int) noexcept final;
 
-    static float drive (Shaper, float x, float amount) noexcept;
-
 protected:
-    struct Ramp
-    {
-        float value = 0.0f, step = 0.0f;
-        void set (float a, float b, float perSample) noexcept { value = a; step = (b - a) * perSample; }
-        float next() noexcept { return value += step; }
-        float at (int i) const noexcept { return value + step * static_cast<float> (i + 1); }
-        void skip (int n) noexcept { value += step * static_cast<float> (n); }
-        bool silent() const noexcept { return value <= 0.0f && step <= 0.0f; }
-    };
-
     /** Choose what to read for this block. topIncrement is in cycles per project sample. */
     virtual void beginCycle (const OscillatorBlock&, double topIncrement, float perSample, bool firstBlock) noexcept = 0;
     /** Call renderAll with a function (phase, sample index) -> value, then move the ramps on by n. */
@@ -59,17 +47,14 @@ private:
     void advance (Copy&, const OscillatorInputs&, std::uint32_t* phases, float* syncOut, int) noexcept;
     template <typename Read> void renderCopy (Copy&, const OscillatorInputs&, float*, float*, float*, int, Read&&) noexcept;
     void updateDrift (int baseSamples) noexcept;
-    float random() noexcept; // -1..1
 
     double sampleRate = 44100.0;
     Copy copies[kMaxUnison];
     int unison = 1, blockSize = 1;
-    Shaper shaper = Shaper::off;
     bool fresh = true;
-    float startPhase = 0.0f, noiseScale = 1.0f, pendingSync = -1.0f, driftCountdown = 0.0f;
-    double subPhase = 0.0;
+    float startPhase = 0.0f, pendingSync = -1.0f, driftCountdown = 0.0f;
     unsigned rng = 1;
-    Ramp sub, noise, shaping;
+    OscillatorColour colour;
 };
 
 template <typename Read>

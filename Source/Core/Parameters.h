@@ -10,10 +10,14 @@ namespace osc
 {
 enum { wave, octave, semi, fine, phase, width, level, pan,
        sub, noise, unison, detune, spread, drift, shaper, drive, output,
-       engine, position, spectrum, warpMode, warpAmount, frameSteps, count };
+       engine, position, spectrum, warpMode, warpAmount, frameSteps,
+       grMode, grPosition, grSpeed, grFreeze, grReverse, grSize, grDensity, grSync, grPosRandom,
+       grPitch, grPitchRandom, grWindow, grShape, grScatter, grSpread, grStereo, count };
 constexpr const char* names[count] { "wave", "octave", "semi", "fine", "phase", "va_width", "level", "pan",
        "va_sub", "va_noise", "unison", "detune", "spread", "va_drift", "va_shaper", "va_drive", "output",
-       "engine", "wt_position", "wt_spectrum", "wt_warp", "wt_warp_amount", "wt_frames" };
+       "engine", "wt_position", "wt_spectrum", "wt_warp", "wt_warp_amount", "wt_frames",
+       "gr_mode", "gr_position", "gr_speed", "gr_freeze", "gr_reverse", "gr_size", "gr_density", "gr_sync", "gr_pos_random",
+       "gr_pitch", "gr_pitch_random", "gr_window", "gr_shape", "gr_scatter", "gr_spread", "gr_stereo" };
 }
 namespace flt { enum { mode, cutoff, resonance, keyTrack, count };
 constexpr const char* names[count] { "mode", "cutoff", "resonance", "keytrack" }; }

@@ -46,6 +46,28 @@ template <typename Fn> void drawCurve (Graphics& g, const Component& owner, Rect
 }
 }
 
+void drawSampleOutline (Graphics& g, Rectangle<float> r, const SampleAudio& audio, int first, int end, Colour colour)
+{
+    if (audio.missing() || end <= first) return;
+    const double span = static_cast<double> (end - first);
+    size_t level = 0; // half-rate copies are enough when many frames share a pixel
+    while (level + 1 < audio.levels.size() && span / static_cast<double> (1 << (level + 1)) > 8.0 * r.getWidth()) ++level;
+    const auto& data = audio.levels[level].channel[0];
+    const int columns = jmax (1, roundToInt (r.getWidth()));
+    for (int x = 0; x < columns; ++x)
+    {
+        const double a = (first + span * x / columns) / static_cast<double> (1 << level), b = (first + span * (x + 1) / columns) / static_cast<double> (1 << level);
+        const auto i0 = static_cast<size_t> (jmax (0.0, a));
+        const auto i1 = jmin (data.size(), jmax (i0 + 1, static_cast<size_t> (jmax (0.0, b))));
+        float low = 0.0f, high = 0.0f;
+        for (size_t i = i0; i < i1; ++i) { low = jmin (low, data[i]); high = jmax (high, data[i]); }
+        const float px = r.getX() + static_cast<float> (x);
+        const float y0 = r.getCentreY() - jlimit (0.0f, 1.0f, high) * 0.48f * r.getHeight(), y1 = r.getCentreY() - jlimit (-1.0f, 0.0f, low) * 0.48f * r.getHeight() + 1.0f;
+        g.setColour (colour);
+        g.drawVerticalLine (roundToInt (px), y0, y1);
+    }
+}
+
 ParameterDisplay::ParameterDisplay (State& s, int l) : layer (l), parameters (s)
 {
     setInterceptsMouseClicks (false, false);
@@ -79,6 +101,23 @@ void WaveformDisplay::draw (Graphics& g, Rectangle<float> r, const LayerValues& 
     const auto& p = v.osc[index];
     const auto wave = static_cast<Wave> (roundToInt (p[osc::wave]));
     const auto shaper = static_cast<Shaper> (roundToInt (p[osc::shaper]));
+    if (roundToInt (p[osc::engine]) == static_cast<int> (EngineType::granular))
+    {
+        const auto map = samples.get (layer, index);
+        if (map == nullptr || map->zones.front().audio->missing())
+        {
+            g.setColour (colours::dim);
+            g.setFont (font (15.0f));
+            g.drawText (map == nullptr ? "No sample yet" : "Sample missing", r, Justification::centred);
+            return;
+        }
+        const auto& zone = map->zones.front();
+        drawSampleOutline (g, r, *zone.audio, zone.start, zone.end, findColour (accentBrightId, true));
+        const float x = r.getX() + r.getWidth() * p[osc::grPosition];
+        g.setColour (colours::text);
+        g.fillRect (x - 1.0f, r.getY(), 2.0f, r.getHeight());
+        return;
+    }
     const bool table = roundToInt (p[osc::engine]) == static_cast<int> (EngineType::wavetable);
     const auto bank = tables.getBank (layer, index);
     WavetableEngine::Reader reader { bank.get(), 0, p[osc::frameSteps] > 0.5f, static_cast<Warp> (roundToInt (p[osc::warpMode])) };
@@ -91,7 +130,7 @@ void WaveformDisplay::draw (Graphics& g, Rectangle<float> r, const LayerValues& 
         phase -= std::floor (phase);
         const auto fixed = toPhase (phase);
         float y = (table ? reader.read (fixed, p[osc::position], levelMix, p[osc::warpAmount]) : VirtualAnalogEngine::shape (basic, wave, 8, fixed, p[osc::width])) + p[osc::sub] * BandlimitedTables::read (basic.sine(), half);
-        y = VirtualAnalogEngine::drive (shaper, y, p[osc::drive]);
+        y = OscillatorColour::drive (shaper, y, p[osc::drive]);
         return r.getCentreY() - y * (shaper == Shaper::off ? 0.40f / (1.0f + p[osc::sub]) : 0.40f) * r.getHeight();
     });
 }

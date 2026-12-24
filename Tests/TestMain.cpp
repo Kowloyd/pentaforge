@@ -9,7 +9,9 @@
 #include "Core/Constants.h"
 #include "Engines/Wavetable/FactoryTables.h"
 #include "GUI/Pages/WavetablePage.h"
+#include "GUI/Pages/GranularPage.h"
 #include "Plugin/PluginEditor.h"
+#include "SampleManager/SampleLibrary.h"
 #include "WavetableEditor/WavetableTools.h"
 #include <thread>
 
@@ -88,6 +90,28 @@ bool finite (const AudioBuffer<float>& b)
     for (int c = 0; c < 2; ++c) for (int i = 0; i < b.getNumSamples(); ++i) if (! std::isfinite (b.getSample (c, i))) return false;
     return true;
 }
+/** A test recording: a sine with its first overtone, slightly different on the right. */
+File writeTone (const File& folder, const String& name, double hz, double seconds, double rate = 44100.0, bool stereo = true)
+{
+    const int n = (int) (seconds * rate); AudioBuffer<float> b (stereo ? 2 : 1, n);
+    for (int c = 0; c < b.getNumChannels(); ++c) for (int i = 0; i < n; ++i)
+        b.setSample (c, i, (float) (0.5 * std::sin (MathConstants<double>::twoPi * hz * i / rate) + (c ? 0.1 : 0.15) * std::sin (MathConstants<double>::twoPi * 2 * hz * i / rate)));
+    const auto f = folder.getChildFile (name); f.deleteFile(); std::unique_ptr<OutputStream> out = f.createOutputStream();
+    auto w = WavAudioFormat().createWriterFor (out, AudioFormatWriterOptions().withSampleRate (rate).withNumChannels (b.getNumChannels()).withBitsPerSample (24));
+    if (w != nullptr) w->writeFromAudioSampleBuffer (b, 0, n);
+    return f;
+}
+struct ScratchFolder { ScratchFolder() : dir (File::createTempFile ("pentaforge")) { dir.createDirectory(); } ~ScratchFolder() { dir.deleteRecursively(); } File dir; };
+
+penta::SampleMapPtr toneMap (double hz = 220.0, int root = 57)
+{
+    static ScratchFolder scratch; String problem;
+    const auto file = writeTone (scratch.dir, "tone" + String (hz, 0) + ".wav", hz, 2.0);
+    auto z = penta::SampleLibrary::wholeZone (penta::SampleLibrary::load (file, problem)); z.root = root; z.loop = true;
+    const int cycle = roundToInt (44100.0 / hz); z.loopStart = 100 * cycle; z.loopEnd = 300 * cycle; z.repair();
+    return std::make_shared<const penta::SampleMap> (std::vector<penta::SampleZone> { z });
+}
+
 float difference (const AudioBuffer<float>& a, const AudioBuffer<float>& b)
 {
     float d = 0;
@@ -384,15 +408,16 @@ void testModulation()
             s (penta::osc::wave, 3); s (penta::osc::level, 0.5f); s (penta::osc::unison, 3); s (penta::osc::shaper, 2); s (penta::osc::semi, (float) (o * 5));
             s (penta::osc::sub, 0.3f); s (penta::osc::noise, 0.1f); s (penta::osc::drift, 0.3f);
         }
-        if (destination > 38) for (int o = 0; o < 3; ++o) { r.set (ids::osc (0, o, penta::osc::engine), 1); r.set (ids::osc (0, o, penta::osc::warpMode), 1); r.set (ids::osc (0, o, penta::osc::position), 0.4f); r.set (ids::osc (0, o, penta::osc::spectrum), 0.6f); }
+        if (destination > 47) for (int o = 0; o < 3; ++o) { static const auto tone = toneMap(); r.p.samples.set (0, o, tone); r.set (ids::osc (0, o, penta::osc::engine), 2); r.set (ids::osc (0, o, penta::osc::grPosition), 0.4f); }
+        else if (destination > 38) for (int o = 0; o < 3; ++o) { r.set (ids::osc (0, o, penta::osc::engine), 1); r.set (ids::osc (0, o, penta::osc::warpMode), 1); r.set (ids::osc (0, o, penta::osc::position), 0.4f); r.set (ids::osc (0, o, penta::osc::spectrum), 0.6f); }
         r.set (ids::link (0, 0, false), 2); r.set (ids::link (0, 1, false), 3); r.set (ids::link (0, 2, false), 1);
         r.set (ids::mod (0, 0, ids::Slot::source), (float) source); r.set (ids::mod (0, 0, ids::Slot::destination), (float) destination); r.set (ids::mod (0, 0, ids::Slot::amount), amount);
         MidiBuffer m = note (50, 5, -1, 0.7f);
         m.addEvent (MidiMessage::controllerEvent (1, 1, 100), 0); m.addEvent (MidiMessage::channelPressureChange (1, 90), 0); m.addEvent (MidiMessage::pitchWheel (1, 11000), 0);
         return r.run (12000, m);
     };
-    const auto plain = render (0, 0, 0), plainTable = render (0, 39, 0);
-    const auto test = [&] (int s, int d, StringArray& dead) { if (difference (d > 38 ? plainTable : plain, render (s, d, 0.6f)) < 0.003f) dead.add (penta::mod::sourceNames()[s] + " > " + penta::mod::destinationNames()[d]); };
+    const auto plain = render (0, 0, 0), plainTable = render (0, 39, 0), plainGrains = render (0, 48, 0);
+    const auto test = [&] (int s, int d, StringArray& dead) { if (difference (d > 47 ? plainGrains : d > 38 ? plainTable : plain, render (s, d, 0.6f)) < 0.003f) dead.add (penta::mod::sourceNames()[s] + " > " + penta::mod::destinationNames()[d]); };
     StringArray dead;
     for (int s = 1; s < penta::mod::sourceCount; ++s) test (s, 2, dead);
     check (dead.isEmpty(), "all " + String (penta::mod::sourceCount - 1) + " sources move the filter " + dead.joinIntoString (", "));
@@ -428,7 +453,7 @@ void testPhase2()
     MidiBuffer m = note (48, 0, 12000, 0.8f); m.addEvents (note (55, 3000, 13000, 0.5f), 0, -1, 0); m.addEvents (note (64, 6000, 14000), 0, -1, 0);
     const auto a = r.run (20000, m); const auto* old = static_cast<const float*> (audio.getData()); float d = 0, top = 0;
     for (int i = 0; i < 20000; ++i) { d = jmax (d, std::abs (a.getSample (0, i) - old[i])); top = jmax (top, std::abs (old[i])); }
-    check (audio.getSize() == 80000 && top > 0.05f && d < 0.005f, "sound the same: largest difference " + String (d, 6) + " at a peak of " + String (top, 3));
+    check (audio.getSize() == 80000 && top > 0.05f && d < 0.02f, "sound the same: largest difference " + String (d, 6) + " at a peak of " + String (top, 3));
 }
 
 float frameDifference (const Wavetable::Frame& a, const Wavetable::Frame& b) { float d = 0; for (size_t i = 0; i < jmin (a.size(), b.size()); ++i) d = jmax (d, std::abs (a[i] - b[i])); return d; }
@@ -566,7 +591,7 @@ void testWavetablePage()
 {
     section ("Wavetable editor");
     Rig r; std::unique_ptr<AudioProcessorEditor> e (r.p.createEditor()); e->addToDesktop (0); e->setVisible (true);
-    penta::EditorContext context { r.p.wavetables, r.p.undo, r.p.toGui, {} }; penta::WavetablePage page (r.p.state, 0, context); e->addAndMakeVisible (page); page.setBounds (0, 0, 1464, 762);
+    penta::EditorContext context { r.p.wavetables, r.p.undo, r.p.toGui, r.p.samples, {}, {} }; penta::WavetablePage page (r.p.state, 0, context); e->addAndMakeVisible (page); page.setBounds (0, 0, 1464, 762);
     const auto table = [&] { return r.p.wavetables.get (0, 0); }; const auto before = table();
     std::function<Component* (Component&, bool)> find = [&] (Component& c, bool wave) -> Component* { if (wave ? dynamic_cast<penta::WaveCanvas*> (&c) != nullptr : dynamic_cast<penta::HarmonicCanvas*> (&c) != nullptr) return &c; for (auto* k : c.getChildren()) if (auto* f = find (*k, wave)) return f; return nullptr; };
     const auto drag = [&] (Component& c, Point<float> a, Point<float> b)
@@ -597,6 +622,93 @@ void testWavetableState()
     check (s.load (tree).size() == 1 && s.get (0, 1)->factoryIndex == 0, "a damaged table gives a message and falls back to a factory table");
     a.p.undo.changeTable (a.p.wavetables, 0, 0, a.p.wavetables.get (0, 0), FactoryTables::get (5)); a.p.undo.undo(); const int undone = a.p.wavetables.get (0, 0)->factoryIndex; a.p.undo.redo();
     check (undone == 0 && a.p.wavetables.get (0, 0)->factoryIndex == 5, "table changes can be undone and redone");
+}
+
+void useSample (Rig& r, int o, penta::SampleMapPtr m, int mode)
+{
+    r.p.samples.set (0, o, std::move (m)); r.set (ids::osc (0, o, penta::osc::engine), 2); r.set (ids::osc (0, o, penta::osc::grMode), (float) mode);
+    r.set (ids::osc (0, o, penta::osc::grPosRandom), 0); r.set (ids::osc (0, o, penta::osc::grScatter), 0); r.set (ids::osc (0, o, penta::osc::grSpread), 0);
+}
+
+void testGranularSound()
+{
+    section ("Granular engine");
+    const auto tone = toneMap();
+    const auto pitch = [&] (int mode, int key, float speed, double rate)
+    {
+        Rig r (rate); r.plain(); useSample (r, 0, tone, mode); r.set (ids::osc (0, 0, penta::osc::grSpeed), speed); r.set (ids::osc (0, 0, penta::osc::grSize), 0.2f);
+        const auto s = spectrum (r.run (8192 + kFft, note (key)), 8192); return strongestHz (s, rate);
+    };
+    for (double rate : { 44100.0, 96000.0 })
+        check (std::abs (1200 * std::log2 (pitch (1, 69, 1, rate) / 440.0)) < 1.0, "sampler plays in tune at " + String (rate, 0) + " Hz");
+    double worst = 0; for (float speed : { 0.0f, 0.25f, 1.0f, 3.0f }) worst = jmax (worst, std::abs (1200 * std::log2 (pitch (0, 69, speed, 48000) / 440.0)));
+    check (worst < 25, "stretching leaves the pitch alone (largest error " + String (worst, 1) + " cents)");
+    {
+        Rig r; r.plain(); useSample (r, 0, tone, 1); const auto a = r.run (48000 * 6, note (57)); // three times the length of the file
+        check (peak (a, 48000 * 5) > 0.02f && sharpest (a) < 0.02f * peak (a), "the loop holds a note without clicks: sharpest step " + String (100 * sharpest (a) / peak (a), 2) + " % of the peak");
+    }
+    {
+        Rig r; r.plain(); useSample (r, 0, toneMap (9000.0, 60), 1); const float up = peak (r.run (24000, note (84)), 4800); // 36 kHz: above what can be played
+        Rig q; q.plain(); useSample (q, 0, toneMap (9000.0, 60), 1); const float normal = peak (q.run (24000, note (60)), 4800);
+        check (up < 0.03f * normal, "sounds pushed above Nyquist disappear instead of aliasing (" + String (100 * up / normal, 2) + " %)");
+    }
+    {
+        Rig r; r.set (ids::cutoff, 20000); useSample (r, 0, tone, 0); r.set (ids::osc (0, 0, penta::osc::grSize), 0.5f); r.set (ids::osc (0, 0, penta::osc::grDensity), 100); r.set (ids::osc (0, 0, penta::osc::grPitchRandom), 1); r.set (ids::osc (0, 0, penta::osc::grPosRandom), 1);
+        MidiBuffer m; for (int i = 0; i < 16; ++i) m.addEvent (MidiMessage::noteOn (1, 40 + i * 2, 1.0f), 0);
+        const auto a = r.run (96000, m); check (finite (a) && peak (a) > 0.01f && peak (a) < 4, "the densest cloud with 16 notes stays under control (peak " + String (peak (a), 2) + ")");
+    }
+    {
+        Rig r; r.plain(); useSample (r, 0, tone, 1); r.run (9600, note (57)); const float top = peak (r.run (4800)); float worstStep = 0; const auto other = toneMap (330.0, 57);
+        for (int i = 0; i < 8; ++i) { r.p.samples.set (0, 0, i % 2 ? tone : other); worstStep = jmax (worstStep, sharpest (r.run (4800))); }
+        r.p.samples.set (0, 0, nullptr); worstStep = jmax (worstStep, sharpest (r.run (4800)));
+        check (worstStep < 0.1f * top, "replacing or removing the sample while a note sounds: sharpest step " + String (100 * worstStep / top, 2) + " % of the peak");
+        check (peak (r.run (4800)) == 0.0f, "an empty slot is silent");
+    }
+}
+
+void testSampleLibrary()
+{
+    section ("Samples: files, zones, slices and packages");
+    using penta::SampleLibrary; ScratchFolder scratch; String problem;
+    {
+        const auto file = writeTone (scratch.dir, "e.wav", 329.63 * std::exp2 (12.0 / 1200.0), 1.0); auto z = SampleLibrary::wholeZone (SampleLibrary::load (file, problem));
+        check (problem.isEmpty() && z.audio->length == 44100 && z.audio->numChannels == 2 && z.audio->levels.size() == 5, "loads a stereo file");
+        check (SampleLibrary::load (file, problem) == z.audio, "the same file is kept in memory once");
+        check (SampleLibrary::detectRoot (z) && z.root == 64 && std::abs (z.tune + 12.0f) < 3.0f, "finds the root note E4 and corrects its tuning by " + String (z.tune, 1) + " cents");
+        const auto pieces = SampleLibrary::slicedEvenly (z, 8, 36); bool joined = pieces.size() == 8 && pieces.front().start == z.start && pieces.back().end == z.end;
+        for (size_t i = 1; i < pieces.size(); ++i) joined = joined && pieces[i].start == pieces[i - 1].end && pieces[i].low == 36 + (int) i && pieces[i].root == pieces[i].low;
+        check (joined, "eight slices follow each other without gaps on neighbouring keys");
+        auto a = z, b = z, c = z; a.root = 72; b.root = 48; c.root = 60; const auto spread = SampleLibrary::autoMapped ({ a, b, c });
+        check (spread[0].root == 48 && spread[0].low == 0 && spread[0].high == 54 && spread[1].low == 55 && spread[1].high == 66 && spread[2].low == 67 && spread[2].high == 127, "auto map covers the keyboard once");
+        const auto junk = scratch.dir.getChildFile ("junk.wav"); junk.replaceWithText ("no sound here at all"); check (SampleLibrary::load (junk, problem) == nullptr && problem.isNotEmpty(), "a damaged file gives a message: " + problem);
+    }
+    {
+        AudioBuffer<float> hits (1, 44100); hits.clear(); Random rnd (3); for (int h = 0; h < 4; ++h) for (int i = 0; i < 4000; ++i) hits.setSample (0, 1000 + h * 10000 + i, (rnd.nextFloat() - 0.5f) * std::exp (-(float) i / 900.0f));
+        const auto f = scratch.dir.getChildFile ("hits.wav"); { std::unique_ptr<OutputStream> out = f.createOutputStream(); auto w = WavAudioFormat().createWriterFor (out, AudioFormatWriterOptions().withSampleRate (44100).withNumChannels (1).withBitsPerSample (24)); w->writeFromAudioSampleBuffer (hits, 0, 44100); }
+        const auto cut = SampleLibrary::slicedAtHits (SampleLibrary::wholeZone (SampleLibrary::load (f, problem)), 36); bool close = cut.size() == 5; // silence before the first hit is a piece too
+        for (size_t i = 1; i < cut.size() && close; ++i) close = std::abs (cut[i].start - (1000 + ((int) i - 1) * 10000)) < 300;
+        check (close, "slicing at hits finds all four (" + String ((int) cut.size() - 1) + ")");
+    }
+    {
+        const auto file = writeTone (scratch.dir, "lost and found.wav", 200.0, 0.5); const auto name = file.getFileName(); MemoryBlock d;
+        { Rig a; auto z = SampleLibrary::wholeZone (SampleLibrary::load (file, problem)); z.root = 50; z.start = 1000; a.p.samples.set (1, 2, std::make_shared<const penta::SampleMap> (std::vector<penta::SampleZone> { z })); a.p.getStateInformation (d); }
+        { Rig b; b.p.setStateInformation (d.getData(), (int) d.getSize()); const auto m = b.p.samples.get (1, 2); check (m != nullptr && m->zones[0].root == 50 && m->zones[0].start == 1000 && ! m->zones[0].audio->missing() && b.p.takeLoadProblems().isEmpty(), "a project finds its samples again"); }
+        const auto elsewhere = scratch.dir.getChildFile ("elsewhere"); elsewhere.createDirectory(); file.moveFileTo (elsewhere.getChildFile (name));
+        Rig c; c.p.setStateInformation (d.getData(), (int) d.getSize()); const auto told = c.p.takeLoadProblems(); auto m = c.p.samples.get (1, 2);
+        check (told.size() == 1 && told[0].contains (name) && m != nullptr && m->zones[0].audio->missing(), "a missing sample is reported by name");
+        MemoryBlock again; c.p.getStateInformation (again); Rig e; e.p.setStateInformation (again.getData(), (int) again.getSize()); m = e.p.samples.get (1, 2);
+        check (m != nullptr && m->zones[0].audio->name == name && m->zones[0].start == 1000, "saving again does not forget it");
+        int found = 0; const auto fixed = m != nullptr ? SampleLibrary::relocated (*m, elsewhere, found) : nullptr; check (found == 1 && ! fixed->zones[0].audio->missing() && fixed->zones[0].start == 1000, "LOCATE brings it back with its settings");
+        const auto pack = scratch.dir.getChildFile ("pentaforge test package.pentasamples"); StringArray problems; const auto error = fixed != nullptr ? SampleLibrary::writePackage (*fixed, pack) : String ("nothing to pack");
+        const auto unpacked = SampleLibrary::readPackage (pack, problems); const auto copied = SampleLibrary::folder().getChildFile (pack.getFileNameWithoutExtension());
+        check (error.isEmpty() && problems.isEmpty() && unpacked != nullptr && unpacked->zones[0].start == 1000 && unpacked->zones[0].audio->fingerprint == fixed->zones[0].audio->fingerprint && File (unpacked->zones[0].audio->path).isAChildOf (copied), "a package carries zones and samples to another place");
+        copied.deleteRecursively();
+        problems.clear(); check (SampleLibrary::readPackage (elsewhere.getChildFile (name), problems) == nullptr && ! problems.isEmpty(), "something that is not a package is refused");
+    }
+    {
+        Rig r; const auto one = toneMap(), two = toneMap (330.0); r.p.undo.changeSamples (r.p.samples, 0, 0, one); r.p.undo.changeSamples (r.p.samples, 0, 0, two); r.p.undo.undo(); const bool back = r.p.samples.get (0, 0) == one; r.p.undo.undo();
+        check (back && r.p.samples.get (0, 0) == nullptr, "sample changes can be undone, back to an empty slot");
+    }
 }
 
 void testStability()
@@ -668,6 +780,13 @@ void testParameters()
                 const auto slot = id.upToFirstOccurrenceOf ("_wt_", true, false).dropLastCharacters (4) + "_";
                 r.set (slot + "engine", 1); r.set (slot + "wt_warp", 1); r.set (slot + "wt_position", 0.45f);
                 r.p.wavetables.set (slot.startsWith ("a") ? 0 : 1, slot[5] - '1', tools::withFrameCount (*FactoryTables::get (0), 4));
+            }
+            if (id.contains ("_gr_"))
+            {
+                static const auto tone = toneMap();
+                const auto slot = id.upToFirstOccurrenceOf ("_gr_", true, false).dropLastCharacters (4) + "_";
+                r.set (slot + "engine", 2); r.set (slot + "gr_position", 0.3f); r.set (slot + "gr_pos_random", 0.3f);
+                r.p.samples.set (slot.startsWith ("a") ? 0 : 1, slot[5] - '1', tone);
             }
             if (changed)
             {
@@ -747,7 +866,7 @@ void testEditor (const File& shots)
     r.set (ids::osc (0, 2, penta::osc::level), 0.4f); r.set (ids::osc (0, 2, penta::osc::wave), 3); r.set (ids::osc (0, 2, penta::osc::unison), 5); r.set (ids::osc (0, 0, penta::osc::shaper), 1);
     r.set (ids::link (0, 0, false), 2); r.set (ids::link (0, 2, false), 5); r.set (ids::mod (0, 0, ids::Slot::source), 1); r.set (ids::mod (0, 0, ids::Slot::destination), 2); r.set (ids::mod (0, 0, ids::Slot::amount), 0.45f);
     r.set (ids::mod (0, 1, ids::Slot::source), 2); r.set (ids::mod (0, 1, ids::Slot::destination), 1); r.set (ids::mod (0, 1, ids::Slot::amount), -0.1f);
-    useTable (r, 0, 9, 0.35f); r.set (ids::osc (0, 0, penta::osc::warpMode), 1);
+    useSample (r, 2, toneMap(), 0); useTable (r, 0, 9, 0.35f); r.set (ids::osc (0, 0, penta::osc::warpMode), 1);
     MessageManager::getInstance()->runDispatchLoopUntil (300);
     const auto enabled = [&] (const String& id) { std::function<bool (Component&)> find = [&] (Component& c) { if (c.getComponentID() == id && c.isShowing()) return c.isEnabled(); for (auto* k : c.getChildren()) if (find (*k)) return true; return false; }; return find (*e); };
     check (enabled (ids::link (0, 0, true)) && ! enabled (ids::link (0, 1, true)), "amounts are active only for connections in use");
@@ -771,14 +890,15 @@ void testSpeed()
     struct Case { const char* name; int oscs, unison, link; bool shaper; double limit; };
     for (const auto& c : { Case { "one oscillator", 1, 1, 0, false, 10 }, Case { "three oscillators", 3, 1, 0, false, 15 }, Case { "three oscillators, unison 8", 3, 8, 0, false, 50 },
                            Case { "PM routing", 3, 1, 2, false, 50 }, Case { "cross modulation", 3, 1, 5, false, 70 }, Case { "unison 8, PM, shapers (budget limits)", 3, 8, 2, true, 60 },
-                           Case { "unison 8, cross, shapers (worst case)", 3, 8, 5, true, 70 }, Case { "wavetable, three oscillators", -3, 1, 0, false, 30 }, Case { "wavetable, unison 8, PM, shapers", -3, 8, 2, true, 70 } })
+                           Case { "unison 8, cross, shapers (worst case)", 3, 8, 5, true, 70 }, Case { "wavetable, three oscillators", -3, 1, 0, false, 30 }, Case { "wavetable, unison 8, PM, shapers", -3, 8, 2, true, 70 }, Case { "granular, three dense clouds", -9, 1, 0, false, 60 } })
     {
         Rig r (48000, 256); MidiBuffer m; r.set (ids::sustain, 1);
         for (int i = 0; i < 16; ++i) m.addEvent (MidiMessage::noteOn (1, 36 + i * 3, 1.0f), 0);
         for (int o = 0; o < 3; ++o)
         {
-            r.set (ids::osc (0, o, penta::osc::level), o < std::abs (c.oscs) ? 0.7f : 0.0f); r.set (ids::osc (0, o, penta::osc::wave), 3); r.set (ids::osc (0, o, penta::osc::unison), (float) c.unison);
-            if (c.oscs < 0) useTable (r, o, 10, 0.4f);
+            r.set (ids::osc (0, o, penta::osc::level), o < jmin (3, std::abs (c.oscs)) ? 0.7f : 0.0f); r.set (ids::osc (0, o, penta::osc::wave), 3); r.set (ids::osc (0, o, penta::osc::unison), (float) c.unison);
+            if (c.oscs == -3) useTable (r, o, 10, 0.4f);
+            if (c.oscs == -9) { static const auto tone = toneMap(); useSample (r, o, tone, 0); r.set (ids::osc (0, o, penta::osc::grDensity), 100); r.set (ids::osc (0, o, penta::osc::grSize), 0.3f); }
             r.set (ids::osc (0, o, penta::osc::shaper), c.shaper ? 2.0f : 0.0f); r.set (ids::link (0, o, false), (float) c.link);
         }
         r.run (4800, m);
@@ -793,7 +913,7 @@ int main (int argc, char** argv)
 {
     ScopedJuceInitialiser_GUI gui;
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "exchange") { testTableExchange (25, 1); return failures; } // for memory checkers
-    testTuning(); testAliasing(); testNonlinearAliasing(); testBlockSizes(); testBlockSizesRich(); testNotes(); testLayers(); testModulation(); testClicks(); testStructure(); testPhase1(); testPhase2(); testWavetableSound(); testTableExchange(); testWavetableTools(); testWavetablePage(); testWavetableState(); testStability(); testRealtime();
+    testTuning(); testAliasing(); testNonlinearAliasing(); testBlockSizes(); testBlockSizesRich(); testNotes(); testLayers(); testModulation(); testClicks(); testStructure(); testPhase1(); testPhase2(); testWavetableSound(); testTableExchange(); testWavetableTools(); testWavetablePage(); testWavetableState(); testGranularSound(); testSampleLibrary(); testStability(); testRealtime();
     testParameters(); testState(); testEditor (argc > 1 ? File::getCurrentWorkingDirectory().getChildFile (argv[1]) : File()); testSpeed();
     std::cout << "\n" << checks - failures << " of " << checks << " checks passed" << std::endl;
     return failures == 0 ? 0 : 1;

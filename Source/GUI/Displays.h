@@ -12,8 +12,13 @@ struct EditorContext
     WavetableStore& tables;
     ParameterUndo& undo;
     AudioToGui& audio;
-    std::function<void (int oscillator)> editTable; // opens the wavetable editor for the current layer
+    SampleStore& samples;
+    std::function<void (int oscillator)> editTable;   // opens the wavetable editor for the current layer
+    std::function<void (int oscillator)> editSamples; // opens the granular page
 };
+
+/** Draws the outline of a sample: the highest and lowest value under every pixel. */
+void drawSampleOutline (juce::Graphics&, juce::Rectangle<float>, const SampleAudio&, int firstFrame, int endFrame, juce::Colour);
 
 /** Base for graphs of the current settings: repaints only when a value has changed. */
 class ParameterDisplay : public juce::Component, private juce::Timer
@@ -38,11 +43,12 @@ private:
 class WaveformDisplay final : public ParameterDisplay
 {
 public:
-    WaveformDisplay (State& s, WavetableStore& t, int l, int oscillator) : ParameterDisplay (s, l), tables (t), index (oscillator) {}
+    WaveformDisplay (State& s, EditorContext& c, int l, int oscillator) : ParameterDisplay (s, l), tables (c.tables), samples (c.samples), index (oscillator) {}
 private:
     void draw (juce::Graphics&, juce::Rectangle<float>, const LayerValues&) override;
-    int extraRevision() const override { return tables.getRevision(); }
+    int extraRevision() const override { return tables.getRevision() * 7919 + samples.getRevision(); }
     WavetableStore& tables;
+    SampleStore& samples;
     int index;
 };
 

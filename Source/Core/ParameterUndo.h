@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "../Engines/Wavetable/WavetableStore.h"
+#include "../SampleManager/SampleStore.h"
 
 namespace penta
 {
@@ -34,7 +35,26 @@ public:
         history.perform (new TableChange (store, layer, oscillator, std::move (oldTable), std::move (newTable)));
     }
 
+    /** The same for samples; a null map empties the slot. */
+    void changeSamples (SampleStore& store, int layer, int oscillator, SampleMapPtr newMap)
+    {
+        auto oldMap = store.get (layer, oscillator);
+        if (oldMap == newMap) return;
+        history.beginNewTransaction ("Samples");
+        history.perform (new SampleChange (store, layer, oscillator, std::move (oldMap), std::move (newMap)));
+    }
+
 private:
+    struct SampleChange final : juce::UndoableAction
+    {
+        SampleChange (SampleStore& s, int l, int o, SampleMapPtr a, SampleMapPtr b) : store (s), layer (l), oscillator (o), from (std::move (a)), to (std::move (b)) {}
+        bool perform() override { store.set (layer, oscillator, to); return true; }
+        bool undo() override    { store.set (layer, oscillator, from); return true; }
+        SampleStore& store;
+        int layer, oscillator;
+        SampleMapPtr from, to;
+    };
+
     struct TableChange final : juce::UndoableAction
     {
         TableChange (WavetableStore& s, int l, int o, WavetablePtr a, WavetablePtr b) : store (s), layer (l), oscillator (o), from (std::move (a)), to (std::move (b)) {}

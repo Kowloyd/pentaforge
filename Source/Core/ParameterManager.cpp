@@ -7,7 +7,7 @@ using namespace juce;
 
 namespace
 {
-constexpr int kPhase1 = 1, kPhase2 = 2, kPhase3 = 3; // version hints: hosts sort by them, so each phase gets a higher one
+constexpr int kPhase1 = 1, kPhase2 = 2, kPhase3 = 3, kPhase4 = 4; // version hints: hosts sort by them, so each phase gets a higher one
 
 NormalisableRange<float> logRange (float lo, float hi)
 {
@@ -111,12 +111,28 @@ void addLayer (AudioProcessorValueTreeState::ParameterLayout& layout, int l)
             b.choice (id (osc::shaper), n ("Shaper"), { "Off", "Fold", "Saturate", "Clip" }, 0);
             b.real (id (osc::drive), n ("Drive"), unit, 0.3f, percent);
             b.choice (id (osc::output), n ("Output"), { "Filter", "Direct" }, 0);
-            b.choice (id (osc::engine), n ("Engine"), { "Virtual Analog", "Wavetable" }, 0, kPhase3);
+            b.choice (id (osc::engine), n ("Engine"), { "Virtual Analog", "Wavetable", "Granular" }, 0, kPhase3);
             b.real (id (osc::position), n ("Position"), unit, 0.0f, percent, kPhase3);
             b.real (id (osc::spectrum), n ("Spectrum"), unit, 1.0f, percent, kPhase3);
             b.choice (id (osc::warpMode), n ("Warp"), { "Off", "Bend", "Formant" }, 0, kPhase3);
             b.real (id (osc::warpAmount), n ("Warp Amount"), unit, 0.3f, percent, kPhase3);
             b.choice (id (osc::frameSteps), n ("Frames"), { "Smooth", "Steps" }, 0, kPhase3);
+            b.choice (id (osc::grMode), n ("Granular Mode"), { "Grains", "Sampler" }, 0, kPhase4);
+            b.real (id (osc::grPosition), n ("Grain Position"), unit, 0.0f, percent, kPhase4);
+            b.real (id (osc::grSpeed), n ("Stretch Speed"), { 0.0f, 4.0f, 0.0f, 0.5f }, 1.0f, percent, kPhase4);
+            b.choice (id (osc::grFreeze), n ("Freeze"), { "Moving", "Frozen" }, 0, kPhase4);
+            b.choice (id (osc::grReverse), n ("Reverse"), { "Forward", "Reverse" }, 0, kPhase4);
+            b.real (id (osc::grSize), n ("Grain Size"), logRange (0.005f, 0.5f), 0.08f, seconds, kPhase4);
+            b.real (id (osc::grDensity), n ("Grain Density"), logRange (1.0f, 100.0f), 25.0f, format ([] (float v) { return withUnit (v, 1, " /s"); }, number), kPhase4);
+            b.choice (id (osc::grSync), n ("Grain Sync"), { "Free", "1/4", "1/8", "1/8 T", "1/16", "1/16 T", "1/32" }, 0, kPhase4);
+            b.real (id (osc::grPosRandom), n ("Position Random"), unit, 0.02f, percent, kPhase4);
+            b.real (id (osc::grPitch), n ("Grain Pitch"), { -24.0f, 24.0f, 0.01f }, 0.0f, format ([] (float v) { return withUnit (v, 2, " st"); }, number), kPhase4);
+            b.real (id (osc::grPitchRandom), n ("Pitch Random"), unit, 0.0f, percent, kPhase4);
+            b.choice (id (osc::grWindow), n ("Grain Window"), { "Hann", "Triangle", "Gauss", "Flat" }, 0, kPhase4);
+            b.real (id (osc::grShape), n ("Grain Shape"), unit, 0.5f, percent, kPhase4);
+            b.real (id (osc::grScatter), n ("Scatter"), unit, 0.3f, percent, kPhase4);
+            b.real (id (osc::grSpread), n ("Grain Spread"), unit, 0.4f, percent, kPhase4);
+            b.choice (id (osc::grStereo), n ("Grain Stereo"), { "Random", "Alternate" }, 0, kPhase4);
         }));
 
     layout.add (makeGroup (prefix + "links", "Layer " + letter + " Routing", [&] (Builder b)

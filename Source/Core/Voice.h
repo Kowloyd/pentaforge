@@ -17,6 +17,8 @@ struct LayerContext
     double lfoStart = 0.0, lfoEnd = 0.0; // free-running LFO, in cycles
     const WavetableBank* const* tables = nullptr;         // one per oscillator
     const WavetableBank* const* previousTables = nullptr; // set in the block where a table was replaced
+    const SampleMap* const* samples = nullptr;            // the same for the Granular engine
+    const SampleMap* const* previousSamples = nullptr;
 };
 
 struct ChannelState
@@ -36,6 +38,8 @@ struct VoiceBlock
     float* left;
     float* right;
     int numSamples;
+    double tempo;
+    int* grainsLeft;
 };
 
 class Voice
@@ -61,6 +65,7 @@ public:
     float getLevel() const noexcept    { return amp.getLevel(); }
     juce::uint32 getOrder() const noexcept { return order; }
     int getUnisonLoad() const noexcept { return isActive() ? load : 0; }
+    int getGrainLoad() const noexcept; // grains x oversampling
 
     bool sustained = false; // key is up but the pedal holds the note
 
@@ -71,7 +76,7 @@ private:
     struct Structure
     {
         int filterMode = 0, oversampling = 1;
-        int linkMode[kNumLinks] {}, shaper[kNumOscs] {}, unison[kNumOscs] {}, output[kNumOscs] {}, engine[kNumOscs] {}, warp[kNumOscs] {};
+        int linkMode[kNumLinks] {}, shaper[kNumOscs] {}, unison[kNumOscs] {}, output[kNumOscs] {}, engine[kNumOscs] {}, warp[kNumOscs] {}, grainMode[kNumOscs] {};
         bool operator== (const Structure&) const noexcept;
     };
 

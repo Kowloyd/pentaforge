@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "../GUI/Pages/GranularPage.h"
 #include "../GUI/Pages/LayersPage.h"
 #include "../GUI/Pages/MainPage.h"
 #include "../GUI/Pages/ModulationPage.h"
@@ -12,7 +13,7 @@ namespace colours = penta::colours;
 namespace { constexpr int kScales[] { 50, 60, 75, 90, 100, 110, 125, 150 }; }
 
 PentaforgeEditor::PentaforgeEditor (PentaforgeProcessor& p)
-    : AudioProcessorEditor (p), processor (p), context { p.wavetables, p.undo, p.toGui, {} }, bypassAttachment (p.state, penta::ids::global (penta::global::bypass), bypass),
+    : AudioProcessorEditor (p), processor (p), context { p.wavetables, p.undo, p.toGui, p.samples, {}, {} }, bypassAttachment (p.state, penta::ids::global (penta::global::bypass), bypass),
       keyboard (p.screenKeys, p.toGui)
 {
     setLookAndFeel (&look);
@@ -28,6 +29,13 @@ PentaforgeEditor::PentaforgeEditor (PentaforgeProcessor& p)
     {
         static_cast<penta::BothLayers<penta::WavetablePage>*> (pages[tableIndex])->forLayer (layer).showOscillator (oscillator);
         showPage (tableIndex);
+    };
+    addLayerPage<penta::GranularPage> ("GRANULAR", context);
+    const int sampleIndex = pages.size() - 1;
+    context.editSamples = [this, sampleIndex] (int oscillator)
+    {
+        static_cast<penta::BothLayers<penta::GranularPage>*> (pages[sampleIndex])->forLayer (layer).showOscillator (oscillator);
+        showPage (sampleIndex);
     };
     addLayerPage<penta::ModulationPage> ("MODULATION");
     addPage ("LAYERS", new penta::LayersPage (p.state));
@@ -62,10 +70,10 @@ PentaforgeEditor::PentaforgeEditor (PentaforgeProcessor& p)
         canvas.addAndMakeVisible (c);
 
     auto head = Rectangle<int> (kWidth, 70).reduced (18, 15);
-    head.removeFromLeft (212);
-    for (auto* t : tabs) t->setBounds (head.removeFromLeft (GlyphArrangement::getStringWidthInt (penta::font (17.0f, true), t->getButtonText()) + 26).withTrimmedRight (5));
+    head.removeFromLeft (176);
+    for (auto* t : tabs) t->setBounds (head.removeFromLeft (GlyphArrangement::getStringWidthInt (penta::font (17.0f, true), t->getButtonText()) + 20).withTrimmedRight (5));
     head.removeFromLeft (8);
-    for (auto& b : layerButtons) b.setBounds (head.removeFromLeft (92).withTrimmedRight (6));
+    for (auto& b : layerButtons) b.setBounds (head.removeFromLeft (80).withTrimmedRight (5));
     scale.setBounds (head.removeFromRight (90));
     head.removeFromRight (8);
     bypass.setBounds (head.removeFromRight (90));
@@ -155,11 +163,12 @@ void PentaforgeEditor::timerCallback()
     cpu.setText ("CPU " + String (roundToInt (processor.toGui.cpuLoad.load() * 100.0f)) + " %", dontSendNotification);
     voices.setText ("VOICES " + String (processor.toGui.activeVoices.load()) + "/16", dontSendNotification);
     if (const auto problems = processor.takeLoadProblems(); ! problems.isEmpty())
-        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Wavetables", problems.joinIntoString ("\n") + "\n\nThe first factory table is used instead.", "OK", this);
+        AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, "Loading this project", problems.joinIntoString ("\n"), "OK", this);
 
     const bool dual = penta::currentChoice (processor.state, penta::ids::global (penta::global::mode)) == 1;
     layerButtons[1].setEnabled (dual);
     if (! dual && layer == 1) showLayer (0);
+    processor.samples.deleteUnused(); // replaced samples can be large
     undo.setEnabled (processor.undo.canUndo());
     redo.setEnabled (processor.undo.canRedo());
 }
@@ -169,6 +178,6 @@ void PentaforgeEditor::paint (Graphics& g) { g.fillAll (colours::background); }
 void PentaforgeEditor::Canvas::paint (Graphics& g)
 {
     g.setColour (colours::text);
-    g.setFont (penta::font (30.0f, true));
+    g.setFont (penta::font (25.0f, true));
     g.drawText ("PENTAFORGE", 18, 15, 220, 40, Justification::centredLeft);
 }

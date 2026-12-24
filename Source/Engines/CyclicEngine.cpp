@@ -1,47 +1,9 @@
 #include "CyclicEngine.h"
-#include "VirtualAnalog/BandlimitedTables.h"
 #include <algorithm>
 #include <cmath>
 
 namespace penta
 {
-namespace
-{
-inline double wrap (double p) noexcept // for any finite phase; result in [0, 1]
-{
-    p -= static_cast<double> (static_cast<long long> (p));
-    return p < 0.0 ? p + 1.0 : p;
-}
-}
-
-namespace
-{
-inline float softClip (float x) noexcept // tanh-like, but a fraction of its cost
-{
-    x = std::clamp (x, -3.0f, 3.0f);
-    return x * (27.0f + x * x) / (27.0f + 9.0f * x * x);
-}
-}
-
-float CyclicEngine::drive (Shaper s, float x, float amount) noexcept
-{
-    const float gain = 1.0f + 9.0f * amount * amount;
-    switch (s)
-    {
-        case Shaper::off:      break;
-        case Shaper::fold:     return BandlimitedTables::read (BandlimitedTables::get().sine(), wrap (0.25 * x * gain));
-        case Shaper::saturate: return softClip (x * gain) / softClip (gain);
-        case Shaper::clip:     return std::clamp (x * gain, -1.0f, 1.0f);
-    }
-    return x;
-}
-
-float CyclicEngine::random() noexcept
-{
-    rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
-    return static_cast<float> (static_cast<int> (rng)) * (1.0f / 2147483648.0f);
-}
-
 void CyclicEngine::noteOn (float phase, unsigned seed) noexcept
 {
     rng = seed * 2654435761u | 1u;
@@ -50,10 +12,10 @@ void CyclicEngine::noteOn (float phase, unsigned seed) noexcept
     {
         copies[j] = {};
         copies[j].phase = widenPhase (toPhase (startPhase + j * 0.61803399)); // spread phases, so unison starts evenly
-        copies[j].drift = random();
-        copies[j].driftTarget = random();
+        copies[j].drift = nextRandom (rng);
+        copies[j].driftTarget = nextRandom (rng);
     }
-    subPhase = 0.5 * startPhase;
+    colour.noteOn (startPhase);
     driftCountdown = 0.0f;
     pendingSync = -1.0f;
     fresh = true;
@@ -67,7 +29,7 @@ void CyclicEngine::updateDrift (int n) noexcept
     if (renew) driftCountdown += static_cast<float> (0.2 * sampleRate);
     for (auto& c : copies)
     {
-        if (renew) c.driftTarget = random();
+        if (renew) c.driftTarget = nextRandom (rng);
         c.drift += a * (c.driftTarget - c.drift);
     }
 }
@@ -76,7 +38,6 @@ void CyclicEngine::beginBlock (const OscillatorBlock& b) noexcept
 {
     const float perSample = 1.0f / static_cast<float> (b.numSamples);
     unison = b.unison;
-    shaper = static_cast<Shaper> (b.shaper);
     blockSize = b.numSamples;
 
     const auto increment = [&] (const OscillatorFrame& f, int j)
@@ -110,10 +71,7 @@ void CyclicEngine::beginBlock (const OscillatorBlock& b) noexcept
         c.stepR = (r1 - c.gainR) * perSample;
     }
 
-    sub.set (b.start.sub, b.end.sub, perSample);
-    noise.set (b.start.noise, b.end.noise, perSample);
-    shaping.set (b.start.drive, b.end.drive, perSample);
-    noiseScale = 0.6f * std::sqrt (static_cast<float> (b.oversampling)); // same loudness after decimation
+    colour.beginBlock (b, perSample);
 
     // Partials always stop at the project's Nyquist frequency, even when oversampled.
     const double top = std::max (b.start.increment, b.end.increment) * b.oversampling * (unison > 1 ? 1.03 : 1.0);
@@ -167,32 +125,7 @@ void CyclicEngine::process (const OscillatorInputs& in, float* left, float* righ
 
     renderCycle (in, left, right, syncOut, n);
 
-    if (! sub.silent())
-        for (int i = 0; i < n; ++i)
-        {
-            const float s = sub.next() * BandlimitedTables::read (BandlimitedTables::get().sine(), subPhase);
-            left[i] += s;
-            right[i] += s;
-            subPhase += subIncrement;
-            if (subPhase >= 1.0) subPhase -= 1.0;
-        }
-    if (! noise.silent())
-        for (int i = 0; i < n; ++i)
-        {
-            const float s = noise.next() * noiseScale * random();
-            left[i] += s;
-            right[i] += s;
-        }
-    if (shaper != Shaper::off)
-    {
-        const bool mono = unison == 1; // both channels are then identical
-        for (int i = 0; i < n; ++i)
-        {
-            const float amount = shaping.next();
-            left[i] = drive (shaper, left[i], amount);
-            right[i] = mono ? left[i] : drive (shaper, right[i], amount);
-        }
-    }
+    colour.process (left, right, n, subIncrement, unison == 1, rng);
 
     blockSize -= n;
     if (blockSize <= 0) endCycle();

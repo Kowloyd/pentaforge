@@ -17,7 +17,12 @@ constexpr Destination kPerOsc[] {
     { "Drift", fr::drift, 1.0f, false }, { "Drive", fr::drive, 1.0f, false } };
 constexpr Destination kPerOscPhase3[] {
     { "Table position", fr::position, 1.0f, false }, { "Spectrum", fr::spectrum, 1.0f, false }, { "Warp", fr::warp, 1.0f, false } };
-static_assert (std::size (kPerOsc) + std::size (kPerOscPhase3) == fr::oscItems);
+constexpr Destination kPerOscPhase4[] {
+    { "Grain position", fr::grPosition, 1.0f, false }, { "Stretch speed", fr::grSpeed, 2.0f, false }, { "Grain size", fr::grSize, 4.0f, false },
+    { "Grain density", fr::grDensity, 4.0f, false }, { "Position random", fr::grPosRandom, 1.0f, false }, { "Grain pitch", fr::grPitch, 24.0f, true },
+    { "Pitch random", fr::grPitchRandom, 1.0f, false }, { "Scatter", fr::grScatter, 1.0f, false }, { "Grain spread", fr::grSpread, 1.0f, false },
+    { "Grain shape", fr::grShape, 1.0f, false } };
+static_assert (std::size (kPerOsc) + std::size (kPerOscPhase3) + std::size (kPerOscPhase4) == fr::oscItems);
 
 struct Table
 {
@@ -48,6 +53,7 @@ struct Table
         };
         addPerOsc (kPerOsc);
         addPerOsc (kPerOscPhase3);
+        addPerOsc (kPerOscPhase4);
     }
 };
 const Table& table() { static const Table t; return t; }
@@ -61,7 +67,13 @@ void clampFrame (Frame& f) noexcept
         auto& width = f[(size_t) fr::oscItem (o, fr::width)];
         width = juce::jlimit (0.05f, 0.95f, width);
         side (fr::oscItem (o, fr::pan));
-        for (int i : { fr::level, fr::sub, fr::noise, fr::detune, fr::spread, fr::drift, fr::drive, fr::position, fr::spectrum, fr::warp }) unit (fr::oscItem (o, i));
+        for (int i : { fr::level, fr::sub, fr::noise, fr::detune, fr::spread, fr::drift, fr::drive, fr::position, fr::spectrum, fr::warp,
+                       fr::grPosition, fr::grPosRandom, fr::grPitchRandom, fr::grScatter, fr::grSpread, fr::grShape }) unit (fr::oscItem (o, i));
+        const auto limit = [&f, o] (int i, float low, float high) { auto& x = f[(size_t) fr::oscItem (o, i)]; x = juce::jlimit (low, high, x); };
+        limit (fr::grSpeed, 0.0f, 4.0f);
+        limit (fr::grSize, -7.7f, -1.0f);   // 5 ms to 0.5 s
+        limit (fr::grDensity, 0.0f, 6.65f); // 1 to 100 per second
+        limit (fr::grPitch, -48.0f, 48.0f);
     }
     for (int k = 0; k < kNumLinks; ++k) unit (fr::link + k);
     unit (fr::resonance);

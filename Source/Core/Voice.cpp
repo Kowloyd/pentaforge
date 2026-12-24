@@ -14,7 +14,8 @@ bool Voice::Structure::operator== (const Structure& o) const noexcept
     return filterMode == o.filterMode && oversampling == o.oversampling
         && std::equal (linkMode, linkMode + kNumLinks, o.linkMode) && std::equal (shaper, shaper + kNumOscs, o.shaper)
         && std::equal (unison, unison + kNumOscs, o.unison) && std::equal (output, output + kNumOscs, o.output)
-        && std::equal (engine, engine + kNumOscs, o.engine) && std::equal (warp, warp + kNumOscs, o.warp);
+        && std::equal (engine, engine + kNumOscs, o.engine) && std::equal (warp, warp + kNumOscs, o.warp)
+        && std::equal (grainMode, grainMode + kNumOscs, o.grainMode);
 }
 
 Voice::Voice()
@@ -54,6 +55,14 @@ void Voice::start (const Note& n, juce::uint32 newOrder) noexcept
     sustained = false;
 }
 
+int Voice::getGrainLoad() const noexcept
+{
+    int n = 0;
+    if (amp.isActive())
+        for (int o = 0; o < kNumOscs; ++o) n += engines[o][active.engine[o]]->countGrains();
+    return n * active.oversampling;
+}
+
 void Voice::noteOff() noexcept
 {
     held = sustained = false;
@@ -79,6 +88,7 @@ Voice::Structure Voice::wanted (const LayerValues& v) const noexcept
         s.output[o] = asInt (v.osc[o][osc::output]);
         s.engine[o] = asInt (v.osc[o][osc::engine]);
         if (static_cast<EngineType> (s.engine[o]) == EngineType::wavetable) s.warp[o] = asInt (v.osc[o][osc::warpMode]);
+        if (static_cast<EngineType> (s.engine[o]) == EngineType::granular)  s.grainMode[o] = asInt (v.osc[o][osc::grMode]);
         nonlinear = nonlinear || s.shaper[o] != 0 || s.warp[o] != 0;
     }
     // Only processes that create new partials need oversampling.
@@ -193,7 +203,7 @@ void Voice::renderPart (const VoiceBlock& b, int offset, int n, float fade0, flo
         const auto before = active;
         adopt (requested, b.unisonBudget);
         for (int o = 0; o < kNumOscs; ++o)
-            if (active.engine[o] != before.engine[o]) startEngine (o, v);
+            if (active.engine[o] != before.engine[o] || active.grainMode[o] != before.grainMode[o]) startEngine (o, v);
     }
     const float dipDirection = requested == active ? dipStep : -dipStep;
 
@@ -268,10 +278,33 @@ void Voice::renderOscillators (const VoiceBlock& b, const LayerContext& layer, c
             s.sub = item (f, o, fr::sub);       s.noise = item (f, o, fr::noise);   s.drift = item (f, o, fr::drift);
             s.drive = item (f, o, fr::drive);
             s.position = item (f, o, fr::position); s.spectrum = item (f, o, fr::spectrum); s.warp = item (f, o, fr::warp);
+            auto& g = s.granular;
+            g.position = item (f, o, fr::grPosition);        g.speed = item (f, o, fr::grSpeed);
+            g.seconds = std::exp2 (item (f, o, fr::grSize)); g.density = std::exp2 (item (f, o, fr::grDensity));
+            g.positionRandom = item (f, o, fr::grPosRandom); g.pitch = item (f, o, fr::grPitch);
+            g.pitchRandom = item (f, o, fr::grPitchRandom);  g.scatter = item (f, o, fr::grScatter);
+            g.spread = item (f, o, fr::grSpread);            g.shape = item (f, o, fr::grShape);
             return s;
         };
-        engine (o).beginBlock ({ settings (from), settings (to), asInt (v.osc[o][osc::wave]), active.shaper[o], granted[o], os, n,
-                                 layer.tables[o], layer.previousTables[o], active.warp[o], v.osc[o][osc::frameSteps] > 0.5f });
+        const auto& p = v.osc[o];
+        const OscillatorFrame first = settings (from), last = settings (to);
+        OscillatorBlock block { first, last, asInt (p[osc::wave]), active.shaper[o], granted[o], os, n };
+        block.table = layer.tables[o];
+        block.previousTable = layer.previousTables[o];
+        block.warp = active.warp[o];
+        block.steppedFrames = p[osc::frameSteps] > 0.5f;
+        block.samples = layer.samples[o];
+        block.previousSamples = layer.previousSamples[o];
+        block.key = sounding.key;
+        block.tempo = b.tempo;
+        block.grainsLeft = b.grainsLeft;
+        block.grainMode = static_cast<GrainMode> (active.grainMode[o]);
+        block.grainWindow = static_cast<GrainWindow> (asInt (p[osc::grWindow]));
+        block.grainStereo = static_cast<GrainStereo> (asInt (p[osc::grStereo]));
+        block.grainSync = static_cast<GrainSync> (asInt (p[osc::grSync]));
+        block.freeze = p[osc::grFreeze] > 0.5f;
+        block.reverse = p[osc::grReverse] > 0.5f;
+        engine (o).beginBlock (block);
     }
 
     // Links run in oscillator order. Only cross modulation has a loop, so only it is cut into

@@ -52,7 +52,7 @@ Najveći rizik je broj izvora: 16 glasova x 3 oscilatora = 48, a kod FM Matrix e
 | 1 | Osnova, parametri, GUI okvir, svirljiv glas | **Urađeno.** Uključeni su i osnovni filter i envelope |
 | 2 | Layer A/B, tri oscilatora, routing, cijeli Virtual Analog, osnova modulacije | **Urađeno.** Modulacija pomjerena iz faze 7 |
 | 3 | Wavetable i editor | **Urađeno.** Stranica se pravi uz engine |
-| 4 | Granular i uvoz sampleova | isto |
+| 4 | Granular i uvoz sampleova | **Napisano, čeka kompajliranje.** |
 | 5 | Resonator | isto |
 | 6 | FM Matrix | isto |
 | 7 | Svi modeli filtera, 6 envelopa i 6 LFO-a po sloju, cijela matrica | Proširuje osnovu iz faze 2 |
@@ -69,6 +69,24 @@ Najveći rizik je broj izvora: 16 glasova x 3 oscilatora = 48, a kod FM Matrix e
   Zauzima oko 0,15 MB po frejmu, odnosno oko 10 MB za 64 i 40 MB za 256 frejmova. Ista tabela u više oscilatora dijeli memoriju.
 - `WavetableStore` predaje tabele audio niti bez zaključavanja. Audio nit označi šta koristi, a stare tabele se brišu
   izvan nje, tek kad oznaka nestane.
+
+## Granular i sampleovi
+
+- `GranularEngine` radi u dva režima: Grains i Sampler. Sub, šum i shaper dijeli sa ostalim engine-ima (`OscillatorColour`).
+- `SampleMap` je lista zona jednog oscilatora. Nepromjenljiva je i ima svoj broj, po kome glas prepoznaje zamjenu.
+- `SampleAudio` drži zvuk i četiri verzije na pola frekvencije, pa sviranje do četiri oktave naviše ne pravi aliasing.
+- `SampleStore` predaje mape audio niti na isti način kao `WavetableStore`.
+- Zrna: najviše 24 po oscilatoru jednog glasa i 384 za cijeli instrument (`kGrainBudget`). Kad se granica dostigne,
+  nova zrna se preskaču.
+- Veze: FM mijenja brzinu čitanja, PM pomjera mjesto čitanja, a Sync pokreće zrno (ili sampler ispočetka) u svakom
+  ciklusu oscilatora koji upravlja.
+
+## Poznata ograničenja faze 4
+
+- **Ništa iz ove faze još nije kompajlirano, izmjereno ni odslušano.**
+- Grain Sync prati tempo domaćina, ali se odbrojava od početka note, ne od takta u DAW-u.
+- Unison, drift i početna faza ne djeluju na Granular; umjesto njih služe Density, Spread i Scatter.
+- Zona se bira samo po visini tona, ne i po jačini udarca. Sample može trajati najviše tri minuta.
 
 ## Poznata ograničenja faze 3
 

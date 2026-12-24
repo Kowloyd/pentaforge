@@ -2,6 +2,7 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "VoiceManager.h"
 #include "../Engines/Wavetable/WavetableStore.h"
+#include "../SampleManager/SampleStore.h"
 
 namespace penta
 {
@@ -18,6 +19,8 @@ public:
 
     /** The tables for this block; they must stay valid until render() returns. */
     void setTables (const WavetableStore::InUse&) noexcept;
+    void setSamples (const SampleStore::InUse&) noexcept;
+    void setTempo (double bpm) noexcept { voices.setTempo (juce::jlimit (20.0, 999.0, bpm)); }
 
     void handleMidi (const juce::MidiMessage&) noexcept;
     /** Sent to every layer whose key, velocity and channel limits accept it. */
