@@ -497,6 +497,7 @@ void testTableExchange (int replacements = 400, int pause = 0) // a memory check
     {
         auto t = tools::edited (*FactoryTables::get (rnd.nextInt (13))); auto f = t->frame (3); f[(size_t) rnd.nextInt (2048)] = 0.5f; t->frames[3] = Wavetable::share (f); t->frames.resize ((size_t) (1 + rnd.nextInt (8)), t->frames[0]);
         r.p.wavetables.set (rnd.nextInt (2), rnd.nextInt (3), t);
+        if (pause > 0) for (const int seen = blocks; blocks == seen;) Thread::sleep (1); // let every replacement meet the audio thread
     }
     stop = true; audio.join();
     check (ok && heap == 0 && blocks > 20, String (replacements) + " replacements during " + String (blocks.load()) + " blocks: no bad sample, " + String (heap.load()) + " heap calls");
@@ -791,7 +792,7 @@ void testSpeed()
 int main (int argc, char** argv)
 {
     ScopedJuceInitialiser_GUI gui;
-    if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "exchange") { testTableExchange (25, 50); return failures; } // for memory checkers
+    if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "exchange") { testTableExchange (25, 1); return failures; } // for memory checkers
     testTuning(); testAliasing(); testNonlinearAliasing(); testBlockSizes(); testBlockSizesRich(); testNotes(); testLayers(); testModulation(); testClicks(); testStructure(); testPhase1(); testPhase2(); testWavetableSound(); testTableExchange(); testWavetableTools(); testWavetablePage(); testWavetableState(); testStability(); testRealtime();
     testParameters(); testState(); testEditor (argc > 1 ? File::getCurrentWorkingDirectory().getChildFile (argv[1]) : File()); testSpeed();
     std::cout << "\n" << checks - failures << " of " << checks << " checks passed" << std::endl;
