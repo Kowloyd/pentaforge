@@ -147,16 +147,27 @@ void RoutingPanel::paint (Graphics& g)
 
 MainPage::MainPage (State& s, int l, EditorContext& context)
     : LayerView (s, l), routing (s, l, context), filter (title (l, "FILTER 1")), env (title (l, "AMP ENVELOPE")),
-      response (s, l), curve (s, l, EnvelopeDisplay::Which::amp), scope (context.audio), mode (s, ids::filter (l, flt::mode)),
-      cutoff (s, ids::filter (l, flt::cutoff), "CUTOFF"), resonance (s, ids::filter (l, flt::resonance), "RESONANCE"), keyTrack (s, ids::filter (l, flt::keyTrack), "KEY TRACK"),
-      attack (s, ids::ampEnv (l, env::attack), "ATTACK"), decay (s, ids::ampEnv (l, env::decay), "DECAY"), sustain (s, ids::ampEnv (l, env::sustain), "SUSTAIN"),
-      release (s, ids::ampEnv (l, env::release), "RELEASE"), velocity (s, ids::velocity (l), "VELOCITY"), volume (s, ids::global (global::volume), "VOLUME")
+      response (s, l), curve (s, context, l, 0), scope (context.audio), lights (context.audio, l), mode (s, ids::filter (l, 0, flt::mode), "Model of filter 1"),
+      cutoff (s, ids::filter (l, 0, flt::cutoff), "CUTOFF"), resonance (s, ids::filter (l, 0, flt::resonance), "RESONANCE"), drive (s, ids::filter (l, 0, flt::drive), "DRIVE"), envAmount (s, ids::filter (l, 0, flt::envAmount), "ENV AMT"),
+      keyTrack (s, ids::filter (l, 0, flt::keyTrack), "KEY TRACK"),
+      attack (s, ids::env (l, 0, env::attack), "ATTACK"), decay (s, ids::env (l, 0, env::decay), "DECAY"), sustain (s, ids::env (l, 0, env::sustain), "SUSTAIN"),
+      release (s, ids::env (l, 0, env::release), "RELEASE"), velocity (s, ids::env (l, 0, env::velocity), "VELOCITY"), volume (s, ids::global (global::volume), "VOLUME")
 {
     showIn (*this, { &routing, &filter, &env, &out });
-    showIn (filter, { &response, &mode, &cutoff, &resonance, &keyTrack });
+    showIn (filter, { &response, &mode, &allFilters, &cutoff, &resonance, &drive, &envAmount, &keyTrack });
+    allFilters.onClick = [&context] { if (context.editFilters) context.editFilters(); };
     showIn (env, { &curve, &attack, &decay, &sustain, &release, &velocity });
-    showIn (out, { &scope, &volume });
+    showIn (out, { &scope, &lights, &volume });
     refresh();
+}
+
+void MainPage::refresh()
+{
+    routing.refresh();
+    const bool points = currentChoice (state, ids::env (layer, 0, env::type)) == 1; // then the points replace these knobs
+    for (auto* k : { &attack, &decay, &sustain, &release }) k->setEnabled (! points);
+    const bool on = currentChoice (state, ids::filter (layer, 0, flt::mode)) != static_cast<int> (FilterModel::off);
+    for (auto* k : { &cutoff, &resonance, &drive, &envAmount, &keyTrack }) k->setEnabled (on);
 }
 
 void MainPage::resized()
@@ -173,9 +184,12 @@ void MainPage::resized()
     out.setBounds (r);
 
     auto f = filter.content();
-    layoutRow (f.removeFromBottom (knobs), { &cutoff, &resonance, &keyTrack });
+    layoutRow (f.removeFromBottom (knobs), { &cutoff, &resonance, &drive, &envAmount, &keyTrack });
     f.removeFromBottom (10);
-    mode.setBounds (f.removeFromBottom (40));
+    auto line = f.removeFromBottom (34);
+    allFilters.setBounds (line.removeFromRight (150));
+    line.removeFromRight (10);
+    mode.setBounds (line);
     f.removeFromBottom (10);
     response.setBounds (f);
 
@@ -187,6 +201,8 @@ void MainPage::resized()
     auto o = out.content();
     volume.setBounds (o.removeFromRight (150).withSizeKeepingCentre (150, 170));
     o.removeFromRight (10);
+    lights.setBounds (o.removeFromBottom (34));
+    o.removeFromBottom (10);
     scope.setBounds (o);
 }
 }

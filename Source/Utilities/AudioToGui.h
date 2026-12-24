@@ -2,6 +2,7 @@
 #include <array>
 #include <atomic>
 #include <juce_core/juce_core.h>
+#include "../Core/Constants.h"
 
 namespace penta
 {
@@ -38,6 +39,7 @@ public:
 
     std::atomic<float> cpuLoad { 0.0f };          // 1 = the whole block time
     std::atomic<int> activeVoices { 0 };
+    std::atomic<float> lfo[kNumLayers][kNumLfos] {};
     std::array<std::atomic<bool>, 128> heldNotes {};
 
 private:

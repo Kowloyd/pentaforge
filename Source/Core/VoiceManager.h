@@ -23,6 +23,8 @@ public:
 
     void render (const LayerContext*, float tuning, float bendRange, float* left, float* right, int numSamples) noexcept;
 
+    /** The LFOs of the layer's newest note, for display. */
+    float getLfo (int layer, int index) const noexcept;
     int countActive() const noexcept;
     bool isNoteHeld (int key) const noexcept;
 

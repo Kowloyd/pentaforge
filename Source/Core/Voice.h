@@ -4,7 +4,7 @@
 #include "../Engines/FmMatrix/FmPatch.h"
 #include "../Engines/OscillatorEngine.h"
 #include "../Envelopes/Envelope.h"
-#include "../Filters/StateVariableFilter.h"
+#include "../Filters/Filter.h"
 #include "../Modulation/ModMatrix.h"
 #include "../Utilities/Decimator.h"
 
@@ -15,7 +15,10 @@ struct LayerContext
 {
     const LayerValues* values = nullptr;
     Frame start {}, end {};
-    double lfoStart = 0.0, lfoEnd = 0.0; // free-running LFO, in cycles
+    double lfoStart[kNumLfos] {}, lfoEnd[kNumLfos] {}; // free-running LFOs, in cycles
+    double lfoRate[kNumLfos] {};                       // Hz, after synchronisation
+    mod::ActiveSlots slots;
+    const ModShapes* shapes = nullptr;
     const WavetableBank* const* tables = nullptr;         // one per oscillator
     const WavetableBank* const* previousTables = nullptr; // set in the block where a table was replaced
     const SampleMap* const* samples = nullptr;            // the same for the Granular engine
@@ -66,6 +69,7 @@ public:
     bool matches (int key, int channel) const noexcept { return isActive() && current.key == key && current.channel == channel; }
     const Note& getNote() const noexcept { return current; }
     float getLevel() const noexcept    { return amp.getLevel(); }
+    float getLfo (int i) const noexcept { return lfoOut[i]; }
     juce::uint32 getOrder() const noexcept { return order; }
     int getUnisonLoad() const noexcept { return isActive() ? load : 0; }
     int getGrainLoad() const noexcept; // grains x oversampling
@@ -79,25 +83,28 @@ private:
     /** Settings that cannot glide. A change is hidden behind a 2 ms dip. */
     struct Structure
     {
-        int filterMode = 0, oversampling = 1;
+        int filterModel[kNumFilters] {}, filterRouting = 0, oversampling = 1;
+        bool filterOversampled = false; // filters that distort work before the sample rate is reduced
         int linkMode[kNumLinks] {}, shaper[kNumOscs] {}, unison[kNumOscs] {}, output[kNumOscs] {}, engine[kNumOscs] {}, warp[kNumOscs] {}, grainMode[kNumOscs] {}, resonator[kNumOscs] {};
         bool operator== (const Structure&) const noexcept;
     };
 
     void begin (const VoiceBlock&) noexcept;
     void adopt (const Structure&, int unisonBudget) noexcept;
-    Structure wanted (const LayerValues&) const noexcept;
-    Frame evaluate (const Frame& layerFrame, const LayerContext&, const VoiceBlock&, bool atEnd) noexcept;
+    Structure wanted (const LayerValues&, const mod::ActiveSlots&) const noexcept;
+    Frame evaluate (const Frame& layerFrame, const LayerContext&, const VoiceBlock&, bool atEnd, float seconds) noexcept;
     void renderPart (const VoiceBlock&, int offset, int count, float fade0, float fade1) noexcept;
     void renderOscillators (const VoiceBlock&, const LayerContext&, const Frame& a, const Frame& b, int count) noexcept;
+    void renderFilters (const Frame& a, const Frame& b, int numSamples, double rate) noexcept;
 
     /** Every engine exists in every slot from the start, so switching never allocates. */
     std::unique_ptr<OscillatorEngine> engines[kNumOscs][kNumEngines];
     OscillatorEngine& engine (int o) noexcept { return *engines[o][active.engine[o]]; }
     void startEngine (int o, const LayerValues&) noexcept;
-    StateVariableFilter filterLeft, filterRight;
+    FilterBank filters;
     Decimator busDecimators[4];
-    Envelope amp, modEnvelope;
+    LayerEnvelope envelopes[kNumEnvelopes];
+    LayerEnvelope& amp = envelopes[0];
     Note current;        // the note this voice belongs to
     Note sounding;       // differs from current only while a stolen note fades out
     Pending pending;
@@ -105,7 +112,9 @@ private:
     Structure requested; // last seen in the parameters
     int granted[kNumOscs] { 1, 1, 1 }, load = 0;
     Frame frame {};      // modulated values at the end of the last chunk
-    double sampleRate = 44100.0, lfoCycles = 0.0;
+    double sampleRate = 44100.0;
+    double lfoCycles[kNumLfos] {}, lfoShift[kNumLfos] {}; // since the note began; and what rate modulation has added
+    float lfoOut[kNumLfos] {}, slotLag[kNumModSlots] {}, age = 0.0f, follow = 0.0f;
     float fade = 1.0f, fadeStep = 0.0f, dip = 1.0f, dipStep = 0.0f;
     float polyPressure = 0.0f, randomValue = 0.0f;
     static constexpr int kCrossDelay = 4;

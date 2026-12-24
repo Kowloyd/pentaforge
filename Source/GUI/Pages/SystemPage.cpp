@@ -14,7 +14,7 @@ SystemPage::SystemPage (State& s)
     info.setFont (font (18.0f));
     info.setColour (juce::Label::textColourId, colours::dim);
     info.setJustificationType (juce::Justification::topLeft);
-    info.setText (juce::String ("Pentaforge ") + PENTAFORGE_VERSION + "\nPhase 6: all five engines (Analog, Wavetable, Granular, Resonator, FM Matrix), two layers, routing, modulation\nBuilt with "
+    info.setText (juce::String ("Pentaforge ") + PENTAFORGE_VERSION + "\nPhase 7: five engines, two layers, three filters, six envelopes, six LFOs and 40 modulation slots per layer\nBuilt with "
                       + juce::SystemStats::getJUCEVersion(), juce::dontSendNotification);
 }
 

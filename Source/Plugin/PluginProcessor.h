@@ -40,6 +40,7 @@ public:
     penta::WavetableStore wavetables;
     penta::SampleStore samples;
     penta::FmPatchStore patches;
+    penta::ModShapeStore shapes;
     penta::AudioToGui toGui;
     penta::NoteQueue screenKeys;
     std::atomic<float> editorScale { 0.0f }; // 0: not chosen yet
@@ -50,7 +51,7 @@ public:
 private:
     juce::CriticalSection problemLock;
     juce::StringArray loadProblems;
-    static constexpr int kStateVersion = 4; // 2 added wavetables, 3 samples, 4 FM patches
+    static constexpr int kStateVersion = 5; // 2 added wavetables, 3 samples, 4 FM patches, 5 modulation shapes
     penta::ParameterManager parameters;
     penta::SynthEngine synth;
     std::vector<float> monoScratch; // second channel when the host asks for mono

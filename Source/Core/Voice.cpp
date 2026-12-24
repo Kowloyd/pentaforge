@@ -7,11 +7,13 @@ namespace
 {
 int asInt (float v) noexcept { return static_cast<int> (v + (v < 0.0f ? -0.5f : 0.5f)); }
 float lerp (float a, float b, float t) noexcept { return a + (b - a) * t; }
+int oversamplingFor (double rate) noexcept { return rate < 60000.0 ? 4 : rate < 120000.0 ? 2 : 1; }
 }
 
 bool Voice::Structure::operator== (const Structure& o) const noexcept
 {
-    return filterMode == o.filterMode && oversampling == o.oversampling
+    return filterRouting == o.filterRouting && oversampling == o.oversampling && filterOversampled == o.filterOversampled
+        && std::equal (filterModel, filterModel + kNumFilters, o.filterModel)
         && std::equal (linkMode, linkMode + kNumLinks, o.linkMode) && std::equal (shaper, shaper + kNumOscs, o.shaper)
         && std::equal (unison, unison + kNumOscs, o.unison) && std::equal (output, output + kNumOscs, o.output)
         && std::equal (engine, engine + kNumOscs, o.engine) && std::equal (warp, warp + kNumOscs, o.warp)
@@ -31,15 +33,15 @@ void Voice::prepare (double rate)
     dipStep = static_cast<float> (1.0 / (0.002 * rate));
     for (auto& slot : engines) for (auto& e : slot) e->prepare (rate);
     Decimator::warmUp();
-    amp.prepare (rate);
-    modEnvelope.prepare (rate);
+    for (auto& e : envelopes) e.prepare (rate);
+    filters.prepare (rate * oversamplingFor (rate));
     reset();
 }
 
 void Voice::reset() noexcept
 {
-    amp.reset();
-    modEnvelope.reset();
+    for (auto& e : envelopes) e.reset();
+    for (auto& x : lfoOut) x = 0.0f;
     pending = {};
     fade = dip = 1.0f;
     held = sustained = false;
@@ -75,15 +77,22 @@ void Voice::noteOff() noexcept
 {
     held = sustained = false;
     if (pending.waiting) { pending.released = true; return; }
-    amp.noteOff();
-    modEnvelope.noteOff();
+    for (auto& e : envelopes) e.noteOff();
 }
 
-Voice::Structure Voice::wanted (const LayerValues& v) const noexcept
+Voice::Structure Voice::wanted (const LayerValues& v, const mod::ActiveSlots& slots) const noexcept
 {
     Structure s;
-    s.filterMode = asInt (v.filter[flt::mode]);
-    bool nonlinear = false;
+    s.filterRouting = asInt (v.filterRouting);
+    for (int f = 0; f < kNumFilters; ++f)
+    {
+        const auto model = static_cast<FilterModel> (s.filterModel[f] = asInt (v.filter[f][flt::mode]));
+        if (model == FilterModel::off) continue;
+        bool driven = v.filter[f][flt::drive] > 0.0f;
+        for (int k = 0; k < slots.count; ++k) driven = driven || mod::isDrive (asInt (v.mod[slots.index[k]][slot::destination]), f);
+        s.filterOversampled = s.filterOversampled || driven || Filter::isNonlinear (model);
+    }
+    bool nonlinear = s.filterOversampled;
     for (int k = 0; k < kNumLinks; ++k)
     {
         s.linkMode[k] = asInt (v.linkMode[k]);
@@ -101,7 +110,7 @@ Voice::Structure Voice::wanted (const LayerValues& v) const noexcept
         nonlinear = nonlinear || s.shaper[o] != 0 || s.warp[o] != 0 || static_cast<EngineType> (s.engine[o]) == EngineType::fmMatrix;
     }
     // Only processes that create new partials need oversampling.
-    if (nonlinear) s.oversampling = sampleRate < 60000.0 ? 4 : sampleRate < 120000.0 ? 2 : 1;
+    if (nonlinear) s.oversampling = oversamplingFor (sampleRate);
     return s;
 }
 
@@ -118,8 +127,7 @@ void Voice::adopt (const Structure& s, int budget) noexcept
         left -= granted[o] * s.oversampling;
         load += granted[o] * s.oversampling;
     }
-    filterLeft.reset();
-    filterRight.reset();
+    filters.reset();
     for (auto& d : busDecimators) d.reset();
     for (auto& c : crossFeedback) c.fill (0.0f);
     settling = s.oversampling > 1 ? Decimator::kSettleSamples : 0;
@@ -138,46 +146,63 @@ void Voice::begin (const VoiceBlock& b) noexcept
     fade = dip = 1.0f;
     polyPressure = 0.0f;
     const auto& layer = b.layers[sounding.layer];
-    adopt (wanted (*layer.values), b.unisonBudget);
+    adopt (wanted (*layer.values, layer.slots), b.unisonBudget);
 
     juce::uint32 h = order * 2654435761u;
     h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
     randomValue = static_cast<float> (h) * (2.0f / 4294967295.0f) - 1.0f;
-    lfoCycles = 0.0;
-
-    amp.reset();
-    amp.noteOn();
-    modEnvelope.reset();
-    modEnvelope.noteOn();
-    if (releaseNow) { amp.noteOff(); modEnvelope.noteOff(); }
+    std::fill_n (lfoCycles, kNumLfos, 0.0);
+    std::fill_n (lfoShift, kNumLfos, 0.0);
+    age = follow = 0.0f;
+    for (int e = 0; e < kNumEnvelopes; ++e)
+    {
+        envelopes[e].noteOn (layer.values->env[e][env::type] > 0.5f, layer.shapes->envelope[e]);
+        if (releaseNow) envelopes[e].noteOff();
+    }
     for (int o = 0; o < kNumOscs; ++o)
     {
         startEngine (o, *layer.values);
         offsetL[o] = offsetR[o] = 0.0f;
     }
-    frame = evaluate (layer.start, layer, b, false);
+    frame = evaluate (layer.start, layer, b, false, -1.0f);
 }
 
-Frame Voice::evaluate (const Frame& layerFrame, const LayerContext& layer, const VoiceBlock& b, bool atEnd) noexcept
+Frame Voice::evaluate (const Frame& layerFrame, const LayerContext& layer, const VoiceBlock& b, bool atEnd, float seconds) noexcept
 {
     const auto& v = *layer.values;
     const auto& ch = b.channels[sounding.channel - 1];
-    const bool perNote = v.lfo[lfo::retrigger] > 0.5f;
-    const double cycles = perNote ? lfoCycles : atEnd ? layer.lfoEnd : layer.lfoStart;
 
     mod::Sources s;
     s[mod::none] = 0.0f;
-    s[mod::envelope2] = modEnvelope.getLevel();
-    s[mod::lfo1] = lfoValue (static_cast<LfoShape> (asInt (v.lfo[lfo::shape])), cycles, perNote ? order : 77u + static_cast<juce::uint32> (sounding.layer));
+    for (int e = 0; e < kNumEnvelopes; ++e)
+        s[(size_t) mod::kEnvelopeSource[e]] = envelopes[e].getLevel() * (e == 0 ? 1.0f : 1.0f - v.env[e][env::velocity] * (1.0f - sounding.velocity));
+    for (int i = 0; i < kNumLfos; ++i)
+    {
+        s[(size_t) mod::kLfoSource[i]] = 0.0f;
+        if (! layer.slots.lfo[i]) { lfoOut[i] = 0.0f; continue; }
+        const auto* p = v.lfo[i];
+        const bool perNote = p[lfo::retrigger] > 0.5f;
+        double cycles = (perNote ? lfoCycles[i] : atEnd ? layer.lfoEnd[i] : layer.lfoStart[i]) + lfoShift[i];
+        if (perNote && p[lfo::oneShot] > 0.5f) cycles = juce::jmin (cycles, 0.999999); // stays where the cycle ends
+        const auto seed = (perNote ? order : 77u + static_cast<juce::uint32> (sounding.layer)) + 7919u * static_cast<juce::uint32> (i);
+        float x = lfoValue (static_cast<LfoShape> (asInt (p[lfo::shape])), cycles + p[lfo::phase], seed, layer.shapes->lfo[i], ModShapes::kLfoSteps);
+        if (age < p[lfo::delay] + p[lfo::fade]) x *= age <= p[lfo::delay] ? 0.0f : (age - p[lfo::delay]) / p[lfo::fade];
+        const float slowness = p[lfo::smooth] * p[lfo::smooth]; // up to one second
+        lfoOut[i] = seconds < 0.0f || slowness <= 0.0f ? x : lfoOut[i] + (x - lfoOut[i]) * (1.0f - std::exp (-seconds / slowness));
+        s[(size_t) mod::kLfoSource[i]] = lfoOut[i];
+    }
     s[mod::velocity] = sounding.velocity;
     s[mod::key] = static_cast<float> (sounding.key - 60) / 60.0f;
     s[mod::modWheel] = atEnd ? ch.wheelEnd : ch.wheelStart;
     s[mod::aftertouch] = juce::jmax (atEnd ? ch.pressureEnd : ch.pressureStart, polyPressure);
     s[mod::pitchBend] = atEnd ? ch.bendEnd : ch.bendStart;
     s[mod::random] = randomValue;
+    s[mod::follower] = follow;
 
     Frame f = layerFrame;
-    mod::apply (v, s, f);
+    mod::apply (v, layer.slots, s, slotLag, seconds, f);
+    for (int k = 0; k < kNumFilters; ++k) // up to eight octaves
+        f[(size_t) fr::filter (k, fr::cutoff)] += 8.0f * f[(size_t) fr::filter (k, fr::envAmount)] * s[(size_t) mod::kEnvelopeSource[asInt (v.filter[k][flt::envSource])]];
     const float played = static_cast<float> (sounding.key - 69) + s[mod::pitchBend] * b.bendRange;
     for (int o = 0; o < kNumOscs; ++o) f[(size_t) fr::oscItem (o, fr::pitch)] += played;
     return f;
@@ -209,7 +234,7 @@ void Voice::renderPart (const VoiceBlock& b, int offset, int n, float fade0, flo
     const auto& v = *layer.values;
 
     // A change of structure waits until the dip has reached silence.
-    requested = wanted (v);
+    requested = wanted (v, layer.slots);
     const bool changing = ! (requested == active);
     if (changing && dip <= 0.0f)
     {
@@ -221,37 +246,34 @@ void Voice::renderPart (const VoiceBlock& b, int offset, int n, float fade0, flo
     const float dipDirection = requested == active ? dipStep : -dipStep;
 
     // Control sources move to the end of this stretch, then the modulated frame follows.
-    amp.update ({ v.ampEnv[env::attack], v.ampEnv[env::decay], v.ampEnv[env::sustain], v.ampEnv[env::release] });
-    modEnvelope.update ({ v.modEnv[env::attack], v.modEnv[env::decay], v.modEnv[env::sustain], v.modEnv[env::release] });
-    for (int i = 0; i < n; ++i) modEnvelope.next();
-    lfoCycles += v.lfo[lfo::rate] * n / sampleRate;
+    const auto seconds = static_cast<float> (n / sampleRate);
+    for (int e = 0; e < kNumEnvelopes; ++e) // one that nothing listens to stands still, and starts when it is first connected
+    {
+        if (e > 0 && ! layer.slots.envelope[e]) continue;
+        envelopes[e].update (v.env[e], layer.shapes->envelope[e]);
+        if (e > 0) for (int i = 0; i < n; ++i) envelopes[e].next(); // the first one runs with the sound below
+    }
+    age += seconds;
+    for (int i = 0; i < kNumLfos; ++i)
+    {
+        lfoCycles[i] += layer.lfoRate[i] * n / sampleRate;
+        const float bend = frame[(size_t) (fr::lfoRate + i)];
+        if (! juce::exactlyEqual (bend, 0.0f)) lfoShift[i] += layer.lfoRate[i] * (std::exp2 (bend) - 1.0f) * n / sampleRate;
+    }
 
     const Frame from = frame;
-    frame = evaluate (layer.end, layer, b, true);
+    frame = evaluate (layer.end, layer, b, true, seconds);
     renderOscillators (b, layer, from, frame, n);
-
-    const auto mode = static_cast<FilterMode> (active.filterMode);
-    const auto design = [&] (const Frame& f)
-    {
-        const float octaves = f[fr::cutoff] + f[fr::keyTrack] * static_cast<float> (sounding.key - 60) / 12.0f;
-        return StateVariableFilter::design (std::exp2 (octaves), f[fr::resonance], mode, sampleRate);
-    };
-    auto c = design (from);
-    const auto target = design (frame);
     const float step = 1.0f / static_cast<float> (n);
-    const float dg = (target.g - c.g) * step, dk = (target.k1 - c.k1) * step;
 
-    const float base = kVoiceGain * (1.0f - v.velocity * (1.0f - sounding.velocity * sounding.velocity));
+    const float base = kVoiceGain * (1.0f - v.env[0][env::velocity] * (1.0f - sounding.velocity * sounding.velocity));
     const auto side = [] (const Frame& f, float sign) { return f[fr::volume] * juce::jmin (1.0f, 1.0f + sign * f[fr::layerPan]); };
     const float l0 = side (from, -1.0f), l1 = side (frame, -1.0f), r0 = side (from, 1.0f), r1 = side (frame, 1.0f);
 
     for (int i = 0; i < n; ++i)
     {
         const float t = static_cast<float> (i + 1) * step;
-        c.g += dg;
-        c.k1 += dk;
-        float left = filterLeft.process (busL[0][i], c, mode);
-        float right = filterRight.process (busR[0][i], c, mode);
+        float left = busL[0][i], right = busR[0][i];
         if (busUsed[1]) { left += busL[1][i]; right += busR[1][i]; }
         if (settling > 0) { --settling; continue; } // silent, envelope waiting, until the decimators are full
         dip = juce::jlimit (0.0f, 1.0f, dip + dipDirection);
@@ -427,6 +449,13 @@ void Voice::renderOscillators (const VoiceBlock& b, const LayerContext& layer, c
             right[i] += oscR[o][i] * lerp (r0, r1, t);
         }
     }
+    // The level before the filters, as a modulation source: quick to rise, slower to fall.
+    float loudest = 0.0f;
+    for (int i = 0; i < n; ++i) loudest = juce::jmax (loudest, std::abs (busL[0][i]), std::abs (busR[0][i]));
+    loudest = juce::jmin (1.0f, loudest);
+    follow += (loudest - follow) * (1.0f - std::exp (-static_cast<float> (count / sampleRate) / (loudest > follow ? 0.005f : 0.08f)));
+
+    if (active.filterOversampled) renderFilters (from, to, n, sampleRate * os);
     if (os > 1)
         for (int bus = 0; bus < 2; ++bus)
             if (busUsed[bus])
@@ -434,5 +463,27 @@ void Voice::renderOscillators (const VoiceBlock& b, const LayerContext& layer, c
                 busDecimators[bus * 2].process (busL[bus], count, os);
                 busDecimators[bus * 2 + 1].process (busR[bus], count, os);
             }
+    if (! active.filterOversampled) renderFilters (from, to, count, sampleRate);
+}
+
+void Voice::renderFilters (const Frame& from, const Frame& to, int n, double rate) noexcept
+{
+    FilterModel models[kNumFilters];
+    FilterFrame a[kNumFilters], b[kNumFilters];
+    for (int k = 0; k < kNumFilters; ++k)
+    {
+        models[k] = static_cast<FilterModel> (active.filterModel[k]);
+        if (models[k] == FilterModel::off) continue;
+        const auto settings = [&] (const Frame& f)
+        {
+            const auto x = [&] (int item) { return f[(size_t) fr::filter (k, item)]; };
+            const auto gain = [] (float db) { return juce::exactlyEqual (db, 0.0f) ? 1.0f : std::exp2 (db / 6.0205999f); };
+            const float octaves = x (fr::cutoff) + x (fr::keyTrack) * static_cast<float> (sounding.key - 60) / 12.0f;
+            return FilterFrame { std::exp2 (juce::jlimit (3.0f, 16.0f, octaves)), x (fr::resonance), x (fr::filterDrive), x (fr::morph), gain (x (fr::input)), gain (x (fr::output)) };
+        };
+        a[k] = settings (from);
+        b[k] = settings (to);
+    }
+    filters.process (models, static_cast<FilterRouting> (active.filterRouting), a, b, rate, busL[0], busR[0], n);
 }
 }

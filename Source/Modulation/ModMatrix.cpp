@@ -44,8 +44,8 @@ struct Table
     {
         add ("None", { "", kNone, 0.0f, false });
         add ("Pitch, all oscillators", { "", kAllPitch, 24.0f, true });
-        add ("Filter cutoff", { "", fr::cutoff, 6.0f, false });
-        add ("Filter resonance", { "", fr::resonance, 1.0f, false });
+        add ("Filter 1 cutoff", { "", fr::filter (0, fr::cutoff), 6.0f, false });
+        add ("Filter 1 resonance", { "", fr::filter (0, fr::resonance), 1.0f, false });
         add ("Layer volume", { "", fr::volume, 1.0f, false });
         add ("Layer pan", { "", fr::layerPan, 1.0f, false });
         for (int k = 0; k < kNumLinks; ++k)
@@ -65,6 +65,17 @@ struct Table
         addPerOsc (kPerOscPhase4);
         addPerOsc (kPerOscPhase5);
         addPerOsc (kPerOscPhase6);
+        const auto addFilter = [this] (int f, const char* name, int item, float scale) { add ("Filter " + String (f + 1) + " " + name, { "", fr::filter (f, item), scale, false }); };
+        for (int f = 0; f < kNumFilters; ++f)
+        {
+            if (f > 0) { addFilter (f, "cutoff", fr::cutoff, 6.0f); addFilter (f, "resonance", fr::resonance, 1.0f); }
+            addFilter (f, "drive", fr::filterDrive, 1.0f);
+            addFilter (f, "morph", fr::morph, 1.0f);
+            addFilter (f, "envelope amount", fr::envAmount, 1.0f);
+            addFilter (f, "input gain", fr::input, 24.0f);
+            addFilter (f, "output gain", fr::output, 24.0f);
+        }
+        for (int i = 0; i < kNumLfos; ++i) add ("LFO " + String (i + 1) + " rate", { "", fr::lfoRate + i, 4.0f, false });
     }
 };
 const Table& table() { static const Table t; return t; }
@@ -94,41 +105,99 @@ void clampFrame (Frame& f) noexcept
         limit (fr::fmTime, -3.4f, 3.4f);    // a tenth to ten times
     }
     for (int k = 0; k < kNumLinks; ++k) unit (fr::link + k);
-    unit (fr::resonance);
     side (fr::layerPan);
-    f[fr::cutoff] = juce::jlimit (4.0f, 14.4f, f[fr::cutoff]);
+    for (int k = 0; k < kNumFilters; ++k)
+    {
+        auto& c = f[(size_t) fr::filter (k, fr::cutoff)];
+        c = juce::jlimit (4.0f, 14.4f, c);
+        for (int i : { fr::resonance, fr::filterDrive, fr::morph }) unit (fr::filter (k, i));
+        side (fr::filter (k, fr::envAmount));
+        for (int i : { fr::input, fr::output }) { auto& x = f[(size_t) fr::filter (k, i)]; x = juce::jlimit (-48.0f, 24.0f, x); }
+    }
+    for (int i = 0; i < kNumLfos; ++i) { auto& x = f[(size_t) (fr::lfoRate + i)]; x = juce::jlimit (-6.0f, 6.0f, x); }
     f[fr::volume] = juce::jlimit (0.0f, 2.0f, f[fr::volume]);
 }
 }
 
 const juce::StringArray& sourceNames()
 {
-    static const juce::StringArray names { "None", "Mod envelope", "LFO 1", "Velocity", "Key", "Mod wheel", "Aftertouch", "Pitch bend", "Random per note" };
+    static const juce::StringArray names { "None", "Envelope 2", "LFO 1", "Velocity", "Key", "Mod wheel", "Aftertouch", "Pitch bend", "Random per note",
+                                           "Envelope 1", "Envelope 3", "Envelope 4", "Envelope 5", "Envelope 6", "LFO 2", "LFO 3", "LFO 4", "LFO 5", "LFO 6", "Audio level" };
     jassert (names.size() == sourceCount);
     return names;
 }
 const juce::StringArray& destinationNames() { return table().names; }
 int numDestinations() { return table().names.size(); }
 
-void apply (const LayerValues& v, const Sources& sources, Frame& f) noexcept
+bool isDrive (int d, int f) noexcept { return table().items[static_cast<size_t> (d)].item == fr::filter (f, fr::filterDrive); }
+
+String sourceGroup (int i)
 {
-    const auto& items = table().items;
-    bool any = false;
+    const auto& n = sourceNames()[i];
+    return n.startsWith ("Envelope") ? "Envelopes" : n.startsWith ("LFO") ? "LFOs" : String();
+}
+String destinationGroup (int i)
+{
+    const auto& n = destinationNames()[i];
+    if (n.startsWith ("Osc ")) // the engines have many, so they get a menu of their own
+    {
+        const int item = table().items[static_cast<size_t> (i)].item % fr::oscItems;
+        return n.substring (0, 5) + (item < fr::position ? "" : item < fr::grPosition ? " wavetable" : item < fr::rsExcitation ? " granular" : item < fr::fmDepth ? " resonator" : " FM matrix");
+    }
+    return n.startsWith ("Filter ") ? n.substring (0, 8) : n.startsWith ("LFO") ? "LFO rates" : n.startsWith ("Link") ? "Routing" : String();
+}
+
+void ActiveSlots::find (const LayerValues& v) noexcept
+{
+    count = 0;
+    for (auto& x : envelope) x = false;
+    for (auto& x : lfo) x = false;
     for (int s = 0; s < kNumModSlots; ++s)
     {
-        const auto source = static_cast<size_t> (v.modSource[s]);
-        const auto& d = items[static_cast<size_t> (v.modDestination[s])];
-        const float amount = v.modAmount[s];
-        if (source == none || d.item == kNone || juce::exactlyEqual (amount, 0.0f)) continue;
+        const auto* m = v.mod[s];
+        if (! (m[slot::source] > 0.5f && m[slot::destination] > 0.5f && m[slot::on] > 0.5f && ! juce::exactlyEqual (m[slot::amount], 0.0f))) continue;
+        index[count++] = s;
+        const int source = static_cast<int> (m[slot::source]);
+        for (int e = 0; e < kNumEnvelopes; ++e) envelope[e] = envelope[e] || source == kEnvelopeSource[e];
+        for (int i = 0; i < kNumLfos; ++i) lfo[i] = lfo[i] || source == kLfoSource[i];
+    }
+    bool amounts = false; // slots may also raise a filter's envelope amount from zero
+    for (int k = 0; k < count; ++k)
+        for (int f = 0; f < kNumFilters; ++f) amounts = amounts || table().items[static_cast<size_t> (v.mod[index[k]][slot::destination])].item == fr::filter (f, fr::envAmount);
+    for (int f = 0; f < kNumFilters; ++f)
+        if (amounts || ! juce::exactlyEqual (v.filter[f][flt::envAmount], 0.0f)) envelope[static_cast<int> (v.filter[f][flt::envSource])] = true;
+}
+
+float shape (float x, int source, Polarity polarity, float curve) noexcept
+{
+    if (polarity == Polarity::unipolar && isBipolar (source)) x = 0.5f * (x + 1.0f);
+    if (polarity == Polarity::bipolar && ! isBipolar (source)) x = 2.0f * x - 1.0f;
+    if (! juce::exactlyEqual (curve, 0.0f)) x = std::copysign (std::pow (std::abs (x), std::exp2 (2.0f * curve)), x);
+    return x;
+}
+
+void apply (const LayerValues& v, const ActiveSlots& active, const Sources& sources, float* lag, float elapsed, Frame& f) noexcept
+{
+    const auto& items = table().items;
+    for (int k = 0; k < active.count; ++k)
+    {
+        const int s = active.index[k];
+        const auto* m = v.mod[s];
+        const int source = static_cast<int> (m[slot::source]);
+        const auto& d = items[static_cast<size_t> (m[slot::destination])];
+        const float amount = m[slot::amount];
+        const float wanted = shape (sources[static_cast<size_t> (source)], source, static_cast<Polarity> (static_cast<int> (m[slot::polarity])), m[slot::curve]);
+        lag[s] = elapsed < 0.0f || m[slot::lag] <= 0.0f ? wanted : lag[s] + (wanted - lag[s]) * (1.0f - std::exp (-elapsed / m[slot::lag]));
 
         // Pitch amounts are curved: fine control near the centre, two octaves at the end.
-        const float value = sources[source] * d.scale * (d.curved ? amount * std::abs (amount) : amount);
+        float value = lag[s] * d.scale * (d.curved ? amount * std::abs (amount) : amount);
+        for (int i = 0; i < kNumFilters; ++i)
+            if (d.item == fr::filter (i, fr::cutoff)) value *= f[(size_t) fr::filter (i, fr::modAmount)];
         if (d.item == kAllPitch)
             for (int o = 0; o < kNumOscs; ++o) f[(size_t) fr::oscItem (o, fr::pitch)] += value;
         else
             f[(size_t) d.item] += value;
-        any = true;
     }
-    if (any) clampFrame (f);
+    if (active.count > 0) clampFrame (f);
 }
 }

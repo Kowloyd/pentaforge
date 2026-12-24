@@ -2,6 +2,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include "../Engines/FmMatrix/FmPatch.h"
 #include "../Engines/Wavetable/WavetableStore.h"
+#include "../Envelopes/ModShapes.h"
 #include "../SampleManager/SampleStore.h"
 
 namespace penta
@@ -53,7 +54,24 @@ public:
         history.perform (new PatchChange (store, layer, oscillator, oldPatch, newPatch));
     }
 
+    void changeShapes (ModShapeStore& store, int layer, const ModShapes& oldShapes, const ModShapes& newShapes)
+    {
+        if (oldShapes == newShapes) return;
+        history.beginNewTransaction ("Modulation shape");
+        history.perform (new ShapeChange (store, layer, oldShapes, newShapes));
+    }
+
 private:
+    struct ShapeChange final : juce::UndoableAction
+    {
+        ShapeChange (ModShapeStore& s, int l, const ModShapes& a, const ModShapes& b) : store (s), layer (l), from (a), to (b) {}
+        bool perform() override { store.set (layer, to); return true; }
+        bool undo() override    { store.set (layer, from); return true; }
+        ModShapeStore& store;
+        int layer;
+        ModShapes from, to;
+    };
+
     struct PatchChange final : juce::UndoableAction
     {
         PatchChange (FmPatchStore& s, int l, int o, const FmPatch& a, const FmPatch& b) : store (s), layer (l), oscillator (o), from (a), to (b) {}

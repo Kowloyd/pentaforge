@@ -25,14 +25,17 @@ constexpr const char* names[count] { "wave", "octave", "semi", "fine", "phase", 
        "rs_inharmonicity", "rs_density", "rs_spread", "rs_feedback",
        "fm_depth", "fm_feedback", "fm_time", "fm_spread", "fm_level1", "fm_level2", "fm_level3", "fm_level4", "fm_level5", "fm_level6" };
 }
-namespace flt { enum { mode, cutoff, resonance, keyTrack, count };
-constexpr const char* names[count] { "mode", "cutoff", "resonance", "keytrack" }; }
+namespace flt { enum { mode, cutoff, resonance, keyTrack, drive, morph, envAmount, envSource, modAmount, input, output, count };
+constexpr const char* names[count] { "mode", "cutoff", "resonance", "keytrack", "drive", "morph", "env_amount", "env_source", "mod_amount", "input", "output" }; }
 
-namespace env { enum { attack, decay, sustain, release, count };
-constexpr const char* names[count] { "attack", "decay", "sustain", "release" }; }
+namespace env { enum { attack, decay, sustain, release, velocity, hold, curve, loop, type, count };
+constexpr const char* names[count] { "attack", "decay", "sustain", "release", "velocity", "hold", "curve", "loop", "type" }; }
 
-namespace lfo { enum { shape, rate, retrigger, count };
-constexpr const char* names[count] { "shape", "rate", "retrigger" }; }
+namespace lfo { enum { shape, rate, retrigger, sync, phase, delay, fade, oneShot, smooth, count };
+constexpr const char* names[count] { "shape", "rate", "retrigger", "sync", "phase", "delay", "fade", "oneshot", "smooth" }; }
+
+namespace slot { enum { source, destination, amount, polarity, curve, lag, on, count };
+constexpr const char* names[count] { "source", "dest", "amount", "polarity", "curve", "lag", "on" }; }
 
 namespace layer
 {
@@ -50,11 +53,10 @@ struct LayerValues
 {
     float osc[kNumOscs][osc::count];
     float linkMode[kNumLinks], linkAmount[kNumLinks];
-    float filter[flt::count];
-    float ampEnv[env::count], velocity;
-    float modEnv[env::count];
-    float lfo[lfo::count];
-    float modSource[kNumModSlots], modDestination[kNumModSlots], modAmount[kNumModSlots];
+    float filter[kNumFilters][flt::count], filterRouting;
+    float env[kNumEnvelopes][env::count];
+    float lfo[kNumLfos][lfo::count];
+    float mod[kNumModSlots][slot::count];
     float layer[layer::count];
 };
 

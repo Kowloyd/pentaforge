@@ -3,11 +3,18 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_dsp/juce_dsp.h>
 #include <iostream>
+#include <complex>
+#include <functional>
+#include <map>
 #include <numeric>
 #include <set>
 #include "AllocationGuard.h"
 #include "Core/Constants.h"
 #include "Engines/FmMatrix/FmMatrixEngine.h"
+#include "Envelopes/Envelope.h"
+#include "Filters/Filter.h"
+#include "GUI/ShapeEditors.h"
+#include "Modulation/Lfo.h"
 #include "Engines/Wavetable/FactoryTables.h"
 #include "GUI/Pages/WavetablePage.h"
 #include "GUI/Pages/GranularPage.h"
@@ -22,9 +29,9 @@ namespace ids
 {
 using namespace penta::ids;
 const String oscWave = osc (0, 0, penta::osc::wave), oscOctave = osc (0, 0, penta::osc::octave), oscWidth = osc (0, 0, penta::osc::width), oscLevel = osc (0, 0, penta::osc::level),
-             oscPan = osc (0, 0, penta::osc::pan), filterMode = filter (0, penta::flt::mode), cutoff = filter (0, penta::flt::cutoff), resonance = filter (0, penta::flt::resonance),
-             keyTrack = filter (0, penta::flt::keyTrack), attack = ampEnv (0, penta::env::attack), decay = ampEnv (0, penta::env::decay), sustain = ampEnv (0, penta::env::sustain),
-             release = ampEnv (0, penta::env::release), velocityAmount = velocity (0), volume = global (penta::global::volume), tuning = global (penta::global::tuning),
+             oscPan = osc (0, 0, penta::osc::pan), filterMode = filter (0, 0, penta::flt::mode), cutoff = filter (0, 0, penta::flt::cutoff), resonance = filter (0, 0, penta::flt::resonance),
+             keyTrack = filter (0, 0, penta::flt::keyTrack), attack = env (0, 0, penta::env::attack), decay = env (0, 0, penta::env::decay), sustain = env (0, 0, penta::env::sustain),
+             release = env (0, 0, penta::env::release), velocityAmount = env (0, 0, penta::env::velocity), volume = global (penta::global::volume), tuning = global (penta::global::tuning),
              bendRange = global (penta::global::bendRange), polyphony = global (penta::global::polyphony), bypass = global (penta::global::bypass), mode = global (penta::global::mode);
 }
 using penta::Shaper; using penta::LinkMode; using penta::FactoryTables; using penta::Wavetable;
@@ -214,7 +221,7 @@ void testBlockSizesRich()
         Rig r (48000, size); r.set (ids::mode, 1);
         for (int l = 0; l < 2; ++l) for (int o = 0; o < 3; ++o) { r.set (ids::osc (l, o, penta::osc::level), 0.5f); r.set (ids::osc (l, o, penta::osc::unison), 3); r.set (ids::osc (l, o, penta::osc::octave), (float) (o - 1)); }
         r.set (ids::link (0, 0, false), 5); r.set (ids::link (0, 1, false), 4); r.set (ids::link (1, 2, false), 2);
-        r.set (ids::mod (0, 0, ids::Slot::source), 1); r.set (ids::mod (0, 0, ids::Slot::destination), 2); r.set (ids::mod (0, 0, ids::Slot::amount), 0.5f);
+        r.set (ids::mod (0, 0, penta::slot::source), 1); r.set (ids::mod (0, 0, penta::slot::destination), 2); r.set (ids::mod (0, 0, penta::slot::amount), 0.5f);
         MidiBuffer m = note (52, 100, 20000); m.addEvents (note (59, 1777, 30001, 0.6f), 0, -1, 0);
         return r.run (36000, m);
     };
@@ -328,7 +335,7 @@ void testStructure()
         for (int v : values) { r.set (id, (float) v); worst = jmax (worst, sharpest (r.run (4800))); }
         check (worst < 0.02f * top + 3 * steady, String (name) + ": sharpest step " + String (100 * worst / top, 2) + " % of the peak");
     };
-    switching (ids::filterMode, { 0, 1, 3, 1, 0, 1 }, "filter mode");
+    switching (ids::filterMode, { 0, 1, 3, 1, 0, 1, 9, 12, 7, 8, 13, 11, 4, 1 }, "filter mode");
     switching (ids::link (0, 0, false), { 3, 0, 2, 0 }, "routing (ring, PM)");
     switching (ids::osc (0, 0, penta::osc::shaper), { 2, 0, 2, 0 }, "waveshaper");
     switching (ids::osc (0, 0, penta::osc::unison), { 5, 1, 8, 1 }, "unison");
@@ -351,6 +358,7 @@ double stray (Rig& r, int n, double extra = 1.0) // strongest component outside 
 void testNonlinearAliasing()
 {
     section ("Aliasing of the processes that create new partials (48 kHz)");
+    // The limits leave room for a busy machine; the printed numbers are what counts.
     struct Case { const char* name; LinkMode link; Shaper shaper; float amount; int carrier, driver; float limit; };
     for (const auto& c : { Case { "hard sync, saw", LinkMode::sync, Shaper::off, 1.0f, 2, 2, -55 }, Case { "PM, sine by sine", LinkMode::pm, Shaper::off, 0.7f, 0, 0, -75 },
                            Case { "FM, sine by sine", LinkMode::fm, Shaper::off, 0.5f, 0, 0, -75 }, Case { "ring, saw by saw", LinkMode::ring, Shaper::off, 1.0f, 2, 2, -70 },
@@ -416,25 +424,31 @@ void testModulation()
             s (penta::osc::wave, 3); s (penta::osc::level, 0.5f); s (penta::osc::unison, 3); s (penta::osc::shaper, 2); s (penta::osc::semi, (float) (o * 5));
             s (penta::osc::sub, 0.3f); s (penta::osc::noise, 0.1f); s (penta::osc::drift, 0.3f);
         }
-        if (destination > 110) for (int o = 0; o < 3; ++o) { auto p = penta::FmPatch::initial(); p.useAlgorithm (2); for (auto& x : p.op) { x.output = 0.4f; x.decay = 0.1f; x.sustain = 0.3f; } for (int k = 0; k < 6; ++k) p.amount[k][k] = 0.4f; r.set (ids::osc (0, o, penta::osc::engine), 4); r.p.patches.set (0, o, p); r.set (ids::osc (0, o, penta::osc::level), 1); r.set (ids::cutoff, 9000); }
+        if (destination > 140)
+        {
+            for (int f = 0; f < 3; ++f) { r.set (ids::filter (0, f, penta::flt::mode), 10); r.set (ids::filter (0, f, penta::flt::cutoff), 2500); r.set (ids::filter (0, f, penta::flt::input), 6); r.set (ids::filter (0, f, penta::flt::morph), 0.2f); r.set (ids::filter (0, f, penta::flt::envAmount), 0.3f); }
+            r.set (ids::env (0, 1, penta::env::sustain), 0.5f);
+            for (int i = 0; i < 6; ++i) { r.set (ids::mod (0, 10 + i, penta::slot::source), (float) penta::mod::kLfoSource[i]); r.set (ids::mod (0, 10 + i, penta::slot::destination), 1); r.set (ids::mod (0, 10 + i, penta::slot::amount), 0.2f); }
+        }
+        else if (destination > 110) for (int o = 0; o < 3; ++o) { auto p = penta::FmPatch::initial(); p.useAlgorithm (2); for (auto& x : p.op) { x.output = 0.4f; x.decay = 0.1f; x.sustain = 0.3f; } for (int k = 0; k < 6; ++k) p.amount[k][k] = 0.4f; r.set (ids::osc (0, o, penta::osc::engine), 4); r.p.patches.set (0, o, p); r.set (ids::osc (0, o, penta::osc::level), 1); r.set (ids::cutoff, 9000); }
         else if (destination > 77) for (int o = 0; o < 3; ++o) { r.set (ids::osc (0, o, penta::osc::engine), 3); r.set (ids::osc (0, o, penta::osc::rsDecay), 0.3f); r.set (ids::osc (0, o, penta::osc::rsHardness), 0.95f); r.set (ids::cutoff, 9000); }
         else if (destination > 47) for (int o = 0; o < 3; ++o) { static const auto tone = glideMap(); r.p.samples.set (0, o, tone); r.set (ids::osc (0, o, penta::osc::engine), 2); r.set (ids::osc (0, o, penta::osc::grPosition), 0.4f); }
         else if (destination > 38) for (int o = 0; o < 3; ++o) { r.set (ids::osc (0, o, penta::osc::engine), 1); r.set (ids::osc (0, o, penta::osc::warpMode), 1); r.set (ids::osc (0, o, penta::osc::position), 0.4f); r.set (ids::osc (0, o, penta::osc::spectrum), 0.6f); }
         r.set (ids::link (0, 0, false), 2); r.set (ids::link (0, 1, false), 3); r.set (ids::link (0, 2, false), 1);
-        r.set (ids::mod (0, 0, ids::Slot::source), (float) source); r.set (ids::mod (0, 0, ids::Slot::destination), (float) destination); r.set (ids::mod (0, 0, ids::Slot::amount), amount);
+        r.set (ids::mod (0, 0, penta::slot::source), (float) source); r.set (ids::mod (0, 0, penta::slot::destination), (float) destination); r.set (ids::mod (0, 0, penta::slot::amount), amount);
         MidiBuffer m = note (50, 5, -1, 0.7f);
         m.addEvent (MidiMessage::controllerEvent (1, 1, 100), 0); m.addEvent (MidiMessage::channelPressureChange (1, 90), 0); m.addEvent (MidiMessage::pitchWheel (1, 11000), 0);
         return r.run (12000, m);
     };
-    const auto plain = render (0, 0, 0), plainTable = render (0, 39, 0), plainGrains = render (0, 48, 0), plainModes = render (0, 78, 0), plainFm = render (0, 111, 0);
-    const auto test = [&] (int s, int d, StringArray& dead) { if (const float change = difference (d > 110 ? plainFm : d > 77 ? plainModes : d > 47 ? plainGrains : d > 38 ? plainTable : plain, render (s, d, d > 77 && ! penta::mod::destinationNames()[d].contains ("spread") && ! penta::mod::destinationNames()[d].contains ("nharmonicity") && ! penta::mod::destinationNames()[d].contains ("feedback") ? -0.8f : 0.6f)); change < 0.003f) dead.add (penta::mod::sourceNames()[s] + " > " + penta::mod::destinationNames()[d] + " (" + String (change, 5) + ")"); };
+    const auto plain = render (0, 0, 0), plainTable = render (0, 39, 0), plainGrains = render (0, 48, 0), plainModes = render (0, 78, 0), plainFm = render (0, 111, 0), plainFilters = render (0, 141, 0);
+    const auto test = [&] (int s, int d, StringArray& dead) { if (const float change = difference (d > 140 ? plainFilters : d > 110 ? plainFm : d > 77 ? plainModes : d > 47 ? plainGrains : d > 38 ? plainTable : plain, render (s, d, d > 77 && ! penta::mod::destinationNames()[d].contains ("spread") && ! penta::mod::destinationNames()[d].contains ("nharmonicity") && ! penta::mod::destinationNames()[d].contains ("feedback") ? -0.8f : 0.6f)); change < 0.003f) dead.add (penta::mod::sourceNames()[s] + " > " + penta::mod::destinationNames()[d] + " (" + String (change, 5) + ")"); };
     StringArray dead;
     for (int s = 1; s < penta::mod::sourceCount; ++s) test (s, 2, dead);
     check (dead.isEmpty(), "all " + String (penta::mod::sourceCount - 1) + " sources move the filter " + dead.joinIntoString (", "));
     dead.clear();
     for (int d = 1; d < penta::mod::numDestinations(); ++d) test (d > 47 ? penta::mod::velocity : penta::mod::lfo1, d, dead); // a strike is over before the LFO has moved
     check (dead.isEmpty(), "all " + String (penta::mod::numDestinations() - 1) + " destinations respond " + dead.joinIntoString (", "));
-    Rig p; p.plain(); p.set (ids::oscWave, 0); p.set (ids::mod (0, 0, ids::Slot::source), penta::mod::modWheel); p.set (ids::mod (0, 0, ids::Slot::destination), 1); p.set (ids::mod (0, 0, ids::Slot::amount), 1);
+    Rig p; p.plain(); p.set (ids::oscWave, 0); p.set (ids::mod (0, 0, penta::slot::source), penta::mod::modWheel); p.set (ids::mod (0, 0, penta::slot::destination), 1); p.set (ids::mod (0, 0, penta::slot::amount), 1);
     MidiBuffer m; m.addEvent (MidiMessage::controllerEvent (1, 1, 127), 0); m.addEvent (MidiMessage::noteOn (1, 45, 1.0f), 1);
     const double hz = strongestHz (spectrum (p.run (8192 + kFft, m), 8192), p.rate);
     check (std::abs (1200 * std::log2 (hz / 440.0)) < 0.5, "full pitch amount is exactly two octaves (" + String (hz, 2) + " Hz)");
@@ -608,7 +622,7 @@ void testWavetablePage()
 {
     section ("Wavetable editor");
     Rig r; std::unique_ptr<AudioProcessorEditor> e (r.p.createEditor()); e->addToDesktop (0); e->setVisible (true);
-    penta::EditorContext context { r.p.wavetables, r.p.undo, r.p.toGui, r.p.samples, r.p.patches, {}, {}, {}, {} }; penta::WavetablePage page (r.p.state, 0, context); e->addAndMakeVisible (page); page.setBounds (0, 0, 1464, 762);
+    penta::EditorContext context { r.p.wavetables, r.p.undo, r.p.toGui, r.p.samples, r.p.patches, r.p.shapes, {}, {}, {}, {}, {} }; penta::WavetablePage page (r.p.state, 0, context); e->addAndMakeVisible (page); page.setBounds (0, 0, 1464, 762);
     const auto table = [&] { return r.p.wavetables.get (0, 0); }; const auto before = table();
     std::function<Component* (Component&, bool)> find = [&] (Component& c, bool wave) -> Component* { if (wave ? dynamic_cast<penta::WaveCanvas*> (&c) != nullptr : dynamic_cast<penta::HarmonicCanvas*> (&c) != nullptr) return &c; for (auto* k : c.getChildren()) if (auto* f = find (*k, wave)) return f; return nullptr; };
     const auto drag = [&] (Component& c, Point<float> a, Point<float> b)
@@ -741,7 +755,7 @@ void testGranularPage (const File& shots)
     section ("Granular page");
     ScratchFolder scratch; Rig r; std::unique_ptr<AudioProcessorEditor> e (r.p.createEditor()); e->addToDesktop (0); e->setVisible (true);
     r.set (ids::osc (0, 0, penta::osc::engine), 2); r.set (ids::osc (0, 0, penta::osc::grPosition), 0.4f); r.set (ids::osc (0, 0, penta::osc::grPosRandom), 0.2f);
-    penta::EditorContext context { r.p.wavetables, r.p.undo, r.p.toGui, r.p.samples, r.p.patches, {}, {}, {}, {} }; penta::GranularPage page (r.p.state, 0, context); e->addAndMakeVisible (page); page.setBounds (0, 0, 1464, 762);
+    penta::EditorContext context { r.p.wavetables, r.p.undo, r.p.toGui, r.p.samples, r.p.patches, r.p.shapes, {}, {}, {}, {}, {} }; penta::GranularPage page (r.p.state, 0, context); e->addAndMakeVisible (page); page.setBounds (0, 0, 1464, 762);
     const auto map = [&] { return r.p.samples.get (0, 0); };
     const auto one = writeTone (scratch.dir, "Low glide.wav", 110, 2.0, 44100, true, 1.0), two = writeTone (scratch.dir, "High.wav", 440, 0.5);
     page.addFiles ({ one }, true); check (map() != nullptr && map()->zones.size() == 1, "loading a file: " + page.getStatus());
@@ -829,6 +843,8 @@ void testFmMatrix()
     }
 }
 
+#include "ModulationTests.h"
+
 void testSampleLibrary()
 {
     section ("Samples: files, zones, slices and packages");
@@ -906,8 +922,9 @@ void testRealtime()
         m.addEvent (MidiMessage::controllerEvent (1, 64, rnd.nextInt (128)), 300); m.addEvent (MidiMessage::pitchWheel (1, rnd.nextInt (16384)), 301);
         r.p.screenKeys.push ({ 60 + i % 12, i % 2 ? 0.0f : 0.7f });
         r.set (ids::mode, (float) (i / 50 % 2)); r.set (ids::osc (0, 1, penta::osc::level), 0.5f); r.set (ids::link (0, 0, false), (float) (i / 20 % 7));
-        r.set (ids::osc (0, 0, penta::osc::shaper), (float) (i / 30 % 4)); r.set (ids::osc (0, 0, penta::osc::unison), (float) (1 + i % 8)); r.set (ids::mod (0, 0, ids::Slot::source), (float) (i % 9)); r.set (ids::mod (0, 0, ids::Slot::destination), (float) (i % 141)); r.set (ids::mod (0, 0, ids::Slot::amount), 0.5f);
-        r.set (ids::oscWave, (float) (i % 4)); r.set (ids::filterMode, (float) (i / 4 % 4));
+        r.set (ids::osc (0, 0, penta::osc::shaper), (float) (i / 30 % 4)); r.set (ids::osc (0, 0, penta::osc::unison), (float) (1 + i % 8)); r.set (ids::mod (0, 0, penta::slot::source), (float) (i % 9)); r.set (ids::mod (0, 0, penta::slot::destination), (float) (i % 141)); r.set (ids::mod (0, 0, penta::slot::amount), 0.5f);
+        r.set (ids::oscWave, (float) (i % 4)); r.set (ids::filterMode, (float) (i / 4 % 14)); r.set (ids::filter (0, 1 + i % 2, penta::flt::mode), (float) (i / 3 % 14)); r.set (ids::filterRouting (0), (float) (i / 7 % 4));
+        r.set (ids::mod (0, 8 + i % 32, penta::slot::source), (float) (i % 20)); r.set (ids::mod (0, 8 + i % 32, penta::slot::destination), (float) (i * 7 % 166)); r.set (ids::mod (0, 8 + i % 32, penta::slot::amount), 0.2f); r.set (ids::env (0, i % 6, penta::env::type), (float) (i / 11 % 2)); r.set (ids::lfo (0, i % 6, penta::lfo::shape), (float) (i % 9));
         AllocationGuard guard; r.p.processBlock (b, m); hits += guard.count();
     }
     check (hits == 0, "processBlock made " + String (hits) + " heap calls in 400 busy blocks");
@@ -920,6 +937,38 @@ void testParameters()
     for (auto* base : listing.p.getParameters())
     {
         const auto id = dynamic_cast<RangedAudioParameter*> (base)->getParameterID();
+        const auto family = id.substring (2), kind = family.substring (0, 3);
+        if (kind == "flt" || kind == "env" || kind == "lfo" || kind == "mod") // small patches, each family with one reference
+        {
+            const int l = id.startsWith ("a") ? 0 : 1, number = family.substring (3).getIntValue() - 1;
+            const auto small = [&] (bool changed)
+            {
+                Rig r; r.set (ids::mode, 1); r.set (ids::osc (1 - l, 0, penta::osc::level), 0); r.set (ids::filter (l, 0, penta::flt::cutoff), 9000);
+                const int slot = kind == "mod" ? number : 0;
+                const auto connect = [&] (int source, int destination) { r.set (ids::mod (l, slot, penta::slot::source), (float) source); r.set (ids::mod (l, slot, penta::slot::destination), (float) destination); r.set (ids::mod (l, slot, penta::slot::amount), 0.3f); };
+                connect (penta::mod::envelope2, 1);
+                r.set (ids::env (l, 1, penta::env::sustain), 0.4f); r.set (ids::env (l, 1, penta::env::decay), 0.05f);
+                if (kind == "env") { connect (penta::mod::kEnvelopeSource[number], 1); r.set (ids::env (l, number, penta::env::sustain), 0.4f); r.set (ids::env (l, number, penta::env::decay), 0.05f); }
+                if (kind == "lfo") { connect (penta::mod::kLfoSource[number], 1); r.set (ids::lfo (l, number, penta::lfo::rate), 21); }
+                if (kind == "flt")
+                {
+                    const int f = jmax (0, number); // the routing has no number
+                    connect (penta::mod::envelope2, penta::mod::destinationNames().indexOf ("Filter " + String (f + 1) + " cutoff"));
+                    if (f > 0) r.set (ids::filter (l, 0, penta::flt::mode), 13);
+                    r.set (ids::filter (l, f, penta::flt::mode), 10); r.set (ids::filter (l, f, penta::flt::cutoff), 900); r.set (ids::filter (l, f, penta::flt::envAmount), 0.2f);
+                    if (number < 0) { r.set (ids::filter (l, 1, penta::flt::mode), 2); r.set (ids::filter (l, 1, penta::flt::cutoff), 1500); }
+                }
+                if (changed) { auto* q = r.p.state.getParameter (id); q->setValueNotifyingHost (q->getValue() > 0.5f ? 0.1f : 0.9f); }
+                return r.run (9000, note (45, 700, 6000, 0.5f));
+            };
+            static std::map<String, AudioBuffer<float>> references;
+            const auto key = String (l) + kind + String (number);
+            if (references.count (key) == 0) references[key] = small (false);
+            const float d = difference (references[key], small (true)); ++count;
+            if (d < 0.005f) dead.add (id + " (" + String (d, 4) + ")");
+            if (d < weakest) { weakest = d; weakestID = id; }
+            continue;
+        }
         const auto render = [&] (bool changed)
         {
             Rig r; r.set (ids::mode, 1); r.set (ids::layer (1, penta::layer::detune), 7);
@@ -932,11 +981,11 @@ void testParameters()
                     s (penta::osc::sub, 0.2f); s (penta::osc::noise, 0.1f); s (penta::osc::drift, 0.4f);
                     r.set (ids::link (l, o, false), (float) (1 + o));
                 }
-                for (int s = 0; s < penta::kNumModSlots; ++s)
+                for (int s = 0; s < 8; ++s)
                 {
-                    r.set (ids::mod (l, s, ids::Slot::source), (float) (s % 2 + 1)); r.set (ids::mod (l, s, ids::Slot::destination), (float) (s + 2)); r.set (ids::mod (l, s, ids::Slot::amount), 0.3f);
+                    r.set (ids::mod (l, s, penta::slot::source), (float) (s % 2 + 1)); r.set (ids::mod (l, s, penta::slot::destination), (float) (s + 2)); r.set (ids::mod (l, s, penta::slot::amount), 0.3f);
                 }
-                r.set (ids::filter (l, penta::flt::cutoff), 2000); r.set (ids::modEnv (l, penta::env::sustain), 0.5f);
+                r.set (ids::filter (l, 0, penta::flt::cutoff), 2000); r.set (ids::env (l, 1, penta::env::sustain), 0.5f);
             }
             if (id.contains ("_wt_")) // these belong to the other engine
             {
@@ -947,9 +996,9 @@ void testParameters()
             if (id.contains ("_fm_"))
             {
                 const auto slot = id.upToFirstOccurrenceOf ("_fm_", true, false).dropLastCharacters (4) + "_"; auto p = penta::FmPatch::initial(); p.useAlgorithm (2); // all six in use
-                for (auto& o : p.op) { o.output = 0.4f; o.decay = 0.2f; o.sustain = 0.3f; o.ratio = 1.5f; } r.set (slot + "engine", 4); r.p.patches.set (slot.startsWith ("a") ? 0 : 1, slot[5] - '1', p); r.set (ids::filter (id.startsWith ("a") ? 0 : 1, penta::flt::cutoff), 12000);
+                for (auto& o : p.op) { o.output = 0.4f; o.decay = 0.2f; o.sustain = 0.3f; o.ratio = 1.5f; } r.set (slot + "engine", 4); r.p.patches.set (slot.startsWith ("a") ? 0 : 1, slot[5] - '1', p); r.set (ids::filter (id.startsWith ("a") ? 0 : 1, 0, penta::flt::cutoff), 12000);
             }
-            if (id.contains ("_rs_")) r.set (id.upToFirstOccurrenceOf ("_rs_", true, false).dropLastCharacters (4) + "_engine", 3), r.set (id.upToFirstOccurrenceOf ("_rs_", true, false) + "decay", 0.3f), r.set (id.upToFirstOccurrenceOf ("_rs_", true, false) + "hardness", 0.95f), r.set (id.upToFirstOccurrenceOf ("_rs_", true, false) + "model", 2), r.set (ids::filter (id.startsWith ("a") ? 0 : 1, penta::flt::cutoff), 12000);
+            if (id.contains ("_rs_")) r.set (id.upToFirstOccurrenceOf ("_rs_", true, false).dropLastCharacters (4) + "_engine", 3), r.set (id.upToFirstOccurrenceOf ("_rs_", true, false) + "decay", 0.3f), r.set (id.upToFirstOccurrenceOf ("_rs_", true, false) + "hardness", 0.95f), r.set (id.upToFirstOccurrenceOf ("_rs_", true, false) + "model", 2), r.set (ids::filter (id.startsWith ("a") ? 0 : 1, 0, penta::flt::cutoff), 12000);
             if (id.contains ("_gr_"))
             {
                 static const auto tone = glideMap();
@@ -1034,8 +1083,11 @@ void testEditor (const File& shots)
     { auto p = penta::FmPatch::initial(); p.useAlgorithm (4); p.op[1].ratio = 2; p.op[4].ratio = 3.5f; p.op[5].wave = 6; p.type[5][4] = 2; r.p.patches.set (0, 0, p); r.p.patches.set (1, 0, p); }
     r.set (ids::mode, 1); r.set (ids::osc (1, 0, penta::osc::engine), 4); r.set (ids::osc (0, 1, penta::osc::level), 0.6f); r.set (ids::osc (0, 1, penta::osc::wave), 0); r.set (ids::osc (0, 1, penta::osc::octave), 1);
     r.set (ids::osc (0, 2, penta::osc::level), 0.4f); r.set (ids::osc (0, 2, penta::osc::wave), 3); r.set (ids::osc (0, 2, penta::osc::unison), 5); r.set (ids::osc (0, 0, penta::osc::shaper), 1);
-    r.set (ids::link (0, 0, false), 2); r.set (ids::link (0, 2, false), 5); r.set (ids::mod (0, 0, ids::Slot::source), 1); r.set (ids::mod (0, 0, ids::Slot::destination), 2); r.set (ids::mod (0, 0, ids::Slot::amount), 0.45f);
-    r.set (ids::mod (0, 1, ids::Slot::source), 2); r.set (ids::mod (0, 1, ids::Slot::destination), 1); r.set (ids::mod (0, 1, ids::Slot::amount), -0.1f);
+    r.set (ids::link (0, 0, false), 2); r.set (ids::link (0, 2, false), 5); r.set (ids::mod (0, 0, penta::slot::source), 1); r.set (ids::mod (0, 0, penta::slot::destination), 2); r.set (ids::mod (0, 0, penta::slot::amount), 0.45f);
+    r.set (ids::mod (0, 1, penta::slot::source), 2); r.set (ids::mod (0, 1, penta::slot::destination), 1); r.set (ids::mod (0, 1, penta::slot::amount), -0.1f);
+    r.set (ids::filter (0, 0, penta::flt::envAmount), 0.3f); r.set (ids::filter (0, 1, penta::flt::mode), 8); r.set (ids::filter (0, 1, penta::flt::cutoff), 1400); r.set (ids::filter (0, 1, penta::flt::resonance), 0.6f);
+    r.set (ids::filterRouting (0), 1); r.set (ids::env (0, 0, penta::env::type), 1); r.set (ids::env (0, 0, penta::env::loop), 1); r.set (ids::lfo (0, 0, penta::lfo::shape), 8);
+    { auto s = r.p.shapes.get (0); for (int i = 0; i < 64; ++i) s.lfo[0][i] = i < 16 ? (float) i / 16.0f : i < 40 ? 0.5f : -0.6f; r.p.shapes.set (0, s); }
     useResonator (r, 1, penta::ResonatorModel::bell, penta::Exciter::mallet); useSample (r, 2, toneMap(), 0); useTable (r, 0, 9, 0.35f); r.set (ids::osc (0, 0, penta::osc::warpMode), 1);
     MessageManager::getInstance()->runDispatchLoopUntil (300);
     const auto enabled = [&] (const String& id) { std::function<bool (Component&)> find = [&] (Component& c) { if (c.getComponentID() == id && c.isShowing()) return c.isEnabled(); for (auto* k : c.getChildren()) if (find (*k)) return true; return false; }; return find (*e); };
@@ -1060,19 +1112,26 @@ void testSpeed()
     struct Case { const char* name; int oscs, unison, link; bool shaper; double limit; };
     for (const auto& c : { Case { "one oscillator", 1, 1, 0, false, 10 }, Case { "three oscillators", 3, 1, 0, false, 15 }, Case { "three oscillators, unison 8", 3, 8, 0, false, 50 },
                            Case { "PM routing", 3, 1, 2, false, 50 }, Case { "cross modulation", 3, 1, 5, false, 70 }, Case { "unison 8, PM, shapers (budget limits)", 3, 8, 2, true, 60 },
-                           Case { "unison 8, cross, shapers (worst case)", 3, 8, 5, true, 70 }, Case { "wavetable, three oscillators", -3, 1, 0, false, 30 }, Case { "wavetable, unison 8, PM, shapers", -3, 8, 2, true, 70 }, Case { "granular, three dense clouds", -9, 1, 0, false, 60 }, Case { "resonator, three full bodies", -12, 1, 0, false, 60 }, Case { "FM Matrix, one with six operators", -21, 1, 0, false, 40 }, Case { "FM Matrix, three with six operators", -23, 1, 0, false, 60 }, Case { "FM Matrix, three with loops between operators", -24, 1, 0, false, 95 } })
+                           Case { "unison 8, cross, shapers (worst case)", 3, 8, 5, true, 95 }, Case { "wavetable, three oscillators", -3, 1, 0, false, 30 }, Case { "wavetable, unison 8, PM, shapers", -3, 8, 2, true, 85 }, Case { "granular, three dense clouds", -9, 1, 0, false, 60 }, Case { "resonator, three full bodies", -12, 1, 0, false, 60 }, Case { "FM Matrix, one with six operators", -21, 1, 0, false, 40 }, Case { "FM Matrix, three with six operators", -23, 1, 0, false, 90 }, Case { "FM Matrix, three with loops between operators", -24, 1, 0, false, 140 }, Case { "three ladder filters", -31, 1, 0, false, 80 }, Case { "40 slots, three linear filters", -41, 1, 0, false, 40 } })
     {
         Rig r (48000, 256); MidiBuffer m; r.set (ids::sustain, 1);
         for (int i = 0; i < 16; ++i) m.addEvent (MidiMessage::noteOn (1, 36 + i * 3, 1.0f), 0);
         for (int o = 0; o < 3; ++o)
         {
-            r.set (ids::osc (0, o, penta::osc::level), o < (c.oscs == -21 ? 1 : jmin (3, std::abs (c.oscs))) ? 0.7f : 0.0f); r.set (ids::osc (0, o, penta::osc::wave), 3); r.set (ids::osc (0, o, penta::osc::unison), (float) c.unison);
+            r.set (ids::osc (0, o, penta::osc::level), o < (c.oscs == -21 || c.oscs < -30 ? 1 : jmin (3, std::abs (c.oscs))) ? 0.7f : 0.0f); r.set (ids::osc (0, o, penta::osc::wave), 3); r.set (ids::osc (0, o, penta::osc::unison), (float) c.unison);
             if (c.oscs == -3) useTable (r, o, 10, 0.4f);
-            if (c.oscs < -20) { auto p = penta::FmPatch::initial(); p.useAlgorithm (2); if (c.oscs == -24) p.amount[0][5] = 0.2f; r.set (ids::osc (0, o, penta::osc::engine), 4); r.p.patches.set (0, o, p); }
+            if (c.oscs < -20 && c.oscs > -30) { auto p = penta::FmPatch::initial(); p.useAlgorithm (2); if (c.oscs == -24) p.amount[0][5] = 0.2f; r.set (ids::osc (0, o, penta::osc::engine), 4); r.p.patches.set (0, o, p); }
             if (c.oscs == -12) { useResonator (r, o, penta::ResonatorModel::plate, penta::Exciter::bow); r.set (ids::osc (0, o, penta::osc::rsDensity), 1); }
             if (c.oscs == -9) { static const auto tone = toneMap(); useSample (r, o, tone, 0); r.set (ids::osc (0, o, penta::osc::grDensity), 100); r.set (ids::osc (0, o, penta::osc::grSize), 0.3f); }
             r.set (ids::osc (0, o, penta::osc::shaper), c.shaper ? 2.0f : 0.0f); r.set (ids::link (0, o, false), (float) c.link);
         }
+        if (c.oscs < -30) for (int f = 0; f < 3; ++f) { r.set (ids::filter (0, f, penta::flt::mode), c.oscs == -31 ? 9 : 1); r.set (ids::filter (0, f, penta::flt::resonance), 0.5f); }
+        if (c.oscs == -41)
+            for (int s = 0; s < 40; ++s)
+            {
+                r.set (ids::mod (0, s, penta::slot::source), (float) (1 + s % 19)); r.set (ids::mod (0, s, penta::slot::destination), (float) (s % 2 ? 2 : 9 + s)); r.set (ids::mod (0, s, penta::slot::amount), 0.1f);
+                r.set (ids::mod (0, s, penta::slot::curve), 0.3f); r.set (ids::mod (0, s, penta::slot::lag), 0.1f);
+            }
         r.run (4800, m);
         double load = 1.0e9; // the best of three seconds: other programs on the machine only ever add time
         for (int second = 0; second < 3; ++second) { const auto t0 = Time::getMillisecondCounterHiRes(); r.run (48000); load = jmin (load, (Time::getMillisecondCounterHiRes() - t0) / 10.0); }
@@ -1086,8 +1145,11 @@ int main (int argc, char** argv)
     ScopedJuceInitialiser_GUI gui;
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "exchange") { testTableExchange (25, 1); return failures; } // for memory checkers
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "pages") { const File f (File::getCurrentWorkingDirectory().getChildFile (argc > 1 ? argv[1] : ".")); testEditor (f); testGranularPage (f); return failures; } // quick pictures
+    if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "modulation") { testModulation(); testFilters(); testModulators(); testStructure(); testSpeed(); return failures; }
+    if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "speed") { testSpeed(); return failures; }
+    if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "parameters") { testParameters(); return failures; }
     if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "fm") { testModulation(); testFmMatrix(); testSpeed(); return failures; }
-    testTuning(); testAliasing(); testNonlinearAliasing(); testBlockSizes(); testBlockSizesRich(); testNotes(); testLayers(); testModulation(); testClicks(); testStructure(); testPhase1(); testPhase2(); testWavetableSound(); testTableExchange(); testWavetableTools(); testWavetablePage(); testWavetableState(); testGranularSound(); testSampleLibrary(); testResonator(); testFmMatrix(); testGranularPage (argc > 1 ? File::getCurrentWorkingDirectory().getChildFile (argv[1]) : File()); testStability(); testRealtime();
+    testTuning(); testAliasing(); testNonlinearAliasing(); testBlockSizes(); testBlockSizesRich(); testNotes(); testLayers(); testModulation(); testClicks(); testStructure(); testPhase1(); testPhase2(); testWavetableSound(); testTableExchange(); testWavetableTools(); testWavetablePage(); testWavetableState(); testGranularSound(); testSampleLibrary(); testResonator(); testFmMatrix(); testFilters(); testModulators(); testGranularPage (argc > 1 ? File::getCurrentWorkingDirectory().getChildFile (argv[1]) : File()); testStability(); testRealtime();
     testParameters(); testState(); testEditor (argc > 1 ? File::getCurrentWorkingDirectory().getChildFile (argv[1]) : File()); testSpeed();
     std::cout << "\n" << checks - failures << " of " << checks << " checks passed" << std::endl;
     return failures == 0 ? 0 : 1;

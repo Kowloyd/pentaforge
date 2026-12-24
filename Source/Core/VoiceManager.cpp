@@ -109,6 +109,14 @@ void VoiceManager::render (const LayerContext* layers, float tuning, float bendR
         }
 }
 
+float VoiceManager::getLfo (int layer, int i) const noexcept
+{
+    const Voice* newest = nullptr;
+    for (auto& v : voices)
+        if (v.isActive() && v.getNote().layer == layer && (newest == nullptr || v.getOrder() > newest->getOrder())) newest = &v;
+    return newest != nullptr ? newest->getLfo (i) : 0.0f;
+}
+
 int VoiceManager::countActive() const noexcept
 {
     int n = 0;

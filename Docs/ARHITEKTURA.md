@@ -55,7 +55,7 @@ Najveći rizik je broj izvora: 16 glasova x 3 oscilatora = 48, a kod FM Matrix e
 | 4 | Granular i uvoz sampleova | **Urađeno.** |
 | 5 | Resonator | **Urađeno.** Dodata je i veza Feed |
 | 6 | FM Matrix | **Urađeno.** Podešavanja operatora čuvaju se u projektu, van parametara |
-| 7 | Svi modeli filtera, 6 envelopa i 6 LFO-a po sloju, cijela matrica | Proširuje osnovu iz faze 2 |
+| 7 | Svi modeli filtera, 6 envelopa i 6 LFO-a po sloju, cijela matrica | **Urađeno.** MPE izvori i sekvencer dolaze u matricu sa fazom 8, efekti sa fazom 9 |
 | 8 | MPE, arpeggiator, sekvencer | |
 | 9 | Efekti, randomize, preseti | |
 | 10 | Optimizacija, završni testovi, sve platforme | GUI je već urađen po fazama |
@@ -98,6 +98,23 @@ Najveći rizik je broj izvora: 16 glasova x 3 oscilatora = 48, a kod FM Matrix e
 - Operatori se računaju od 6 ka 1. Veza sa višeg na niži broj nema kašnjenja i računa se u blokovima.
   Veza sa nižeg na viši kasni 4 uzorka na povećanoj frekvenciji (oko 0,02 ms), pa su i zatvorene petlje moguće.
 - Engine uvijek radi sa povećanom frekvencijom uzorkovanja. Zalutale komponente su ispod -100 dB u testu sa tri operatora u nizu.
+
+## Filteri i modulacija
+
+- `Filter` je jedan stereo filter bilo kog modela, a `FilterBank` tri filtera sa rasporedom. Prikaz na ekranu mjeri taj isti kod.
+- Filteri koji prave nove tonove (Ladder, SEM, Diode ladder ili bilo koji sa Drive) rade na povećanoj frekvenciji uzorkovanja.
+  Ostali rade na običnoj, pa projekti iz ranijih verzija zvuče isto.
+- Ladder i Diode ladder rješavaju povratnu spregu bez kašnjenja. Na punoj rezonanci sviraju sami, tačno na frekvenciji Cutoff.
+- `ModShapes` čuva crtane envelope i LFO oblike u projektu, sa Undo. Audio nit ih čita bez zaključavanja.
+- `ActiveSlots` jednom po bloku nalazi slotove koji nešto rade, pa prazni slotovi, envelopi i LFO ne troše procesor.
+- Izvor Audio level je jačina samog glasa prije filtera.
+
+## Poznata ograničenja faze 7
+
+- Tip envelopa (AHDSR ili Points) mijenja se od sljedeće note.
+- Envelope koji ništa ne koristi stoji. Ako se poveže dok nota traje, kreće od početka u tom trenutku.
+- Model filtera ima više izbora nego ranije. Ako je u DAW-u snimljena automatizacija tog izbora iz verzije 0.6 ili starije, treba je snimiti ponovo.
+- LFO rate u matrici djeluje po noti, pa slobodni LFO tada više nije isti za sve note.
 
 ## Poznata ograničenja faze 6
 

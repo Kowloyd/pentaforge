@@ -1,30 +1,45 @@
 #pragma once
 #include "LayerView.h"
+#include "../MatrixControls.h"
+#include "../ShapeEditors.h"
 
 namespace penta
 {
-/** The modulation envelope, the LFO, and the slots that send them somewhere. */
+/** Six envelopes and six LFOs. */
 class ModulationPage final : public LayerView
 {
 public:
-    ModulationPage (State&, int layer);
+    ModulationPage (State&, int layer, EditorContext&);
     void resized() override;
+    void showEnvelope (int);
+    void showLfo (int);
 
 private:
-    struct Slot
+    /** Controls of one envelope or LFO; a set exists for each, and one is visible. */
+    struct EnvelopeControls final : juce::Component
     {
-        Slot (State&, int layer, int index);
-        Choice source, destination;
-        Fader amount;
-        juce::Label number;
+        EnvelopeControls (State&, int layer, int index);
+        void resized() override;
+        juce::OwnedArray<Knob> knobs;
+        ChoiceRow type;
+        Toggle loop;
+    };
+    struct LfoControls final : juce::Component
+    {
+        LfoControls (State&, int layer, int index);
+        void resized() override;
+        juce::OwnedArray<Knob> knobs;
+        Choice shape, sync, start, run;
+        juce::Label titles[4];
     };
     void refresh() override;
-    Panel envPanel, lfoPanel, matrix;
-    EnvelopeDisplay curve;
-    LfoDisplay wave;
-    Knob attack, decay, sustain, release, rate;
-    ChoiceRow shape, start;
-    juce::Label startTitle, headings[3];
-    juce::OwnedArray<Slot> slots;
+    int envelope = 0, lfo = 0;
+    Panel envPanel, lfoPanel;
+    EnvelopeEditor curve;
+    LfoEditor wave;
+    juce::Label hint;
+    juce::TextButton envButtons[kNumEnvelopes], lfoButtons[kNumLfos];
+    juce::OwnedArray<EnvelopeControls> envelopes;
+    juce::OwnedArray<LfoControls> lfos;
 };
 }

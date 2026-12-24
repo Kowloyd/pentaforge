@@ -15,6 +15,7 @@ public:
         bool logarithmic;                                       // equal distances for equal ratios
         std::function<juce::String (double)> text;
         std::function<double (const juce::String&)> number;     // optional
+        double zero = 0.0;                                      // where the bar begins, if low is not below 0
     };
     NumberField (const juce::String& title, Format);
 

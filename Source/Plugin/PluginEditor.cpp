@@ -1,8 +1,10 @@
 #include "PluginEditor.h"
+#include "../GUI/Pages/FilterPage.h"
 #include "../GUI/Pages/FmPage.h"
 #include "../GUI/Pages/GranularPage.h"
 #include "../GUI/Pages/LayersPage.h"
 #include "../GUI/Pages/MainPage.h"
+#include "../GUI/Pages/MatrixPage.h"
 #include "../GUI/Pages/ModulationPage.h"
 #include "../GUI/Pages/OscillatorPage.h"
 #include "../GUI/Pages/ResonatorPage.h"
@@ -15,7 +17,7 @@ namespace colours = penta::colours;
 namespace { constexpr int kScales[] { 50, 60, 75, 90, 100, 110, 125, 150 }; }
 
 PentaforgeEditor::PentaforgeEditor (PentaforgeProcessor& p)
-    : AudioProcessorEditor (p), processor (p), context { p.wavetables, p.undo, p.toGui, p.samples, p.patches, {}, {}, {}, {} }, bypassAttachment (p.state, penta::ids::global (penta::global::bypass), bypass),
+    : AudioProcessorEditor (p), processor (p), context { p.wavetables, p.undo, p.toGui, p.samples, p.patches, p.shapes, {}, {}, {}, {}, {} }, bypassAttachment (p.state, penta::ids::global (penta::global::bypass), bypass),
       keyboard (p.screenKeys, p.toGui)
 {
     setLookAndFeel (&look);
@@ -25,21 +27,21 @@ PentaforgeEditor::PentaforgeEditor (PentaforgeProcessor& p)
     // Only pages that work are listed. A new page is one more line here.
     addLayerPage<penta::MainPage> ("MAIN", context);
     addLayerPage<penta::OscillatorPage> ("OSC", context);
-    addLayerPage<penta::WavetablePage> ("WAVETABLE", context);
+    addLayerPage<penta::WavetablePage> ("TABLE", context);
     const int tableIndex = pages.size() - 1;
     context.editTable = [this, tableIndex] (int oscillator)
     {
         static_cast<penta::BothLayers<penta::WavetablePage>*> (pages[tableIndex])->forLayer (layer).showOscillator (oscillator);
         showPage (tableIndex);
     };
-    addLayerPage<penta::GranularPage> ("GRANULAR", context);
+    addLayerPage<penta::GranularPage> ("GRAIN", context);
     const int sampleIndex = pages.size() - 1;
     context.editSamples = [this, sampleIndex] (int oscillator)
     {
         static_cast<penta::BothLayers<penta::GranularPage>*> (pages[sampleIndex])->forLayer (layer).showOscillator (oscillator);
         showPage (sampleIndex);
     };
-    addLayerPage<penta::ResonatorPage> ("RESONATOR", context);
+    addLayerPage<penta::ResonatorPage> ("RESO", context);
     const int resonatorIndex = pages.size() - 1;
     context.editResonator = [this, resonatorIndex] (int oscillator)
     {
@@ -53,7 +55,11 @@ PentaforgeEditor::PentaforgeEditor (PentaforgeProcessor& p)
         static_cast<penta::BothLayers<penta::FmPage>*> (pages[fmIndex])->forLayer (layer).showOscillator (oscillator);
         showPage (fmIndex);
     };
-    addLayerPage<penta::ModulationPage> ("MOD");
+    addLayerPage<penta::FilterPage> ("FILTER");
+    const int filterIndex = pages.size() - 1;
+    context.editFilters = [this, filterIndex] { showPage (filterIndex); };
+    addLayerPage<penta::ModulationPage> ("MOD", context);
+    addLayerPage<penta::MatrixPage> ("MATRIX");
     addPage ("LAYERS", new penta::LayersPage (p.state));
     addPage ("SYSTEM", new penta::SystemPage (p.state));
 

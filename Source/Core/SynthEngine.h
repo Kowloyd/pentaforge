@@ -22,7 +22,9 @@ public:
     void setSamples (const SampleStore::InUse&) noexcept;
     /** Copies the FM patches if they have changed. */
     void updatePatches (const FmPatchStore&) noexcept;
-    void setTempo (double bpm) noexcept { voices.setTempo (juce::jlimit (20.0, 999.0, bpm)); }
+    void updateShapes (const ModShapeStore&) noexcept;
+    /** beat: position in the song in quarter notes, used while it plays. */
+    void setTransport (double bpm, double beat, bool playing) noexcept;
 
     void handleMidi (const juce::MidiMessage&) noexcept;
     /** Sent to every layer whose key, velocity and channel limits accept it. */
@@ -39,7 +41,10 @@ private:
     ParameterValues params {};
     LayerContext layers[kNumLayers];
     FmPatch patches[kNumLayers][kNumOscs];
-    int patchRevision = -1;
+    ModShapes shapes[kNumLayers];
+    int patchRevision = -1, shapeRevision = -1;
+    double tempo = 120.0, songBeat = 0.0;
+    bool songPlaying = false;
     float volume = 0.0f, bypassGain = 1.0f;
     bool snap = true;
 };

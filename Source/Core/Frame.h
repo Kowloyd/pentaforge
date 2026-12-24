@@ -15,12 +15,13 @@ enum OscItem { pitch, width, level, pan, sub, noise, detune, spread, drift, driv
                oscItems };
 constexpr int oscItem (int o, int item) { return o * oscItems + item; }
 constexpr int link      = kNumOscs * oscItems;
-constexpr int cutoff    = link + kNumLinks;  // octaves: log2 of Hz
-constexpr int resonance = cutoff + 1;
-constexpr int keyTrack  = cutoff + 2;
-constexpr int volume    = cutoff + 3;        // layer volume, linear
-constexpr int layerPan  = cutoff + 4;
-constexpr int size      = cutoff + 5;
+enum FilterItem { cutoff, resonance, keyTrack, filterDrive, morph, envAmount, modAmount, input, output, filterItems }; // cutoff as log2 of Hz, gains in dB
+constexpr int filters   = link + kNumLinks;
+constexpr int filter (int f, int item) { return filters + f * filterItems + item; }
+constexpr int volume    = filters + kNumFilters * filterItems; // layer volume, linear
+constexpr int layerPan  = volume + 1;
+constexpr int lfoRate   = volume + 2;        // one for each LFO: octaves up or down
+constexpr int size      = lfoRate + kNumLfos;
 }
 using Frame = std::array<float, fr::size>;
 }

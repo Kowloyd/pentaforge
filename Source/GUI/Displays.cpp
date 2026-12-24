@@ -4,10 +4,10 @@
 #include "../Engines/FmMatrix/FmMatrixEngine.h"
 #include "../Engines/Resonator/ModalModel.h"
 #include "../Engines/Wavetable/WavetableEngine.h"
-#include "../Envelopes/Envelope.h"
-#include "../Filters/StateVariableFilter.h"
-#include "../Modulation/Lfo.h"
+#include "../Filters/Filter.h"
+#include "DrawCurve.h"
 
+#include <complex>
 #include <cstring>
 
 namespace penta
@@ -22,29 +22,6 @@ void drawWell (Graphics& g, Rectangle<float> r)
     g.fillRoundedRectangle (r, 3.0f);
     g.setColour (colours::panelEdge);
     g.drawRoundedRectangle (r.reduced (0.5f), 3.0f, 1.0f);
-}
-
-template <typename Fn> void drawCurve (Graphics& g, const Component& owner, Rectangle<float> r, bool filled, Fn&& yAt) // yAt(0..1) -> pixel y
-{
-    Path p;
-    const int steps = jmax (2, roundToInt (r.getWidth()));
-    for (int i = 0; i <= steps; ++i)
-    {
-        const float t = static_cast<float> (i) / static_cast<float> (steps);
-        const Point<float> pt (r.getX() + t * r.getWidth(), jlimit (r.getY(), r.getBottom(), yAt (t)));
-        if (i == 0) p.startNewSubPath (pt); else p.lineTo (pt);
-    }
-    if (filled)
-    {
-        Path area (p);
-        area.lineTo (r.getBottomRight());
-        area.lineTo (r.getBottomLeft());
-        area.closeSubPath();
-        g.setColour (owner.findColour (accentId, true).withAlpha (0.18f));
-        g.fillPath (area);
-    }
-    g.setColour (owner.findColour (accentBrightId, true));
-    g.strokePath (p, PathStrokeType (2.2f, PathStrokeType::curved));
 }
 }
 
@@ -211,64 +188,64 @@ void FilterDisplay::draw (Graphics& g, Rectangle<float> r, const LayerValues& v)
     g.setColour (colours::track);
     g.drawHorizontalLine (roundToInt (yFor (0.0f)), r.getX(), r.getRight());
 
-    const auto mode = static_cast<FilterMode> (roundToInt (v.filter[flt::mode]));
-    const auto c = StateVariableFilter::design (v.filter[flt::cutoff], v.filter[flt::resonance], mode, rate);
-    drawCurve (g, *this, r, true, [&] (float t)
+    FilterModel models[kNumFilters];
+    FilterFrame frames[kNumFilters];
+    int used = 0;
+    for (int f = 0; f < kNumFilters; ++f)
     {
-        const float hz = 20.0f * std::pow (1000.0f, t);
-        return yFor (Decibels::gainToDecibels (StateVariableFilter::magnitude (c, mode, hz, rate), -90.0f));
-    });
-}
+        const auto* p = v.filter[f];
+        models[f] = static_cast<FilterModel> (roundToInt (p[flt::mode]));
+        frames[f] = { p[flt::cutoff], p[flt::resonance], p[flt::drive], p[flt::morph], Decibels::decibelsToGain (p[flt::input]), Decibels::decibelsToGain (p[flt::output]) };
+        if (models[f] != FilterModel::off) ++used;
+    }
 
-void EnvelopeDisplay::draw (Graphics& g, Rectangle<float> r, const LayerValues& v)
-{
-    const auto* p = which == Which::amp ? v.ampEnv : v.modEnv;
-    // Each stage gets a width that grows with its time on a log scale; the hold part is fixed.
-    const auto width = [] (float s) { return 0.35f + std::log10 (1.0f + s * 50.0f); };
-    const float wa = width (p[env::attack]), wd = width (p[env::decay]), wh = 0.6f, wr = width (p[env::release]);
-    const float total = wa + wd + wh + wr;
-    constexpr double rate = 1000.0; // samples per stage: each stage is run normalised to its own length
-
-    Envelope stage;
-    stage.prepare (rate);
-    stage.update ({ 1.0f, 1.0f, p[env::sustain], 1.0f });
-    stage.noteOn();
-    std::vector<Point<float>> pts;
-    float x = 0.0f;
-    const auto run = [&] (float stageWidth)
+    // Decibels at 280 frequencies, from the answer to one quiet sample.
+    constexpr int kPoints = 280, kLength = 16384;
+    const auto measure = [&] (const FilterModel* m, FilterRouting routing)
     {
-        for (int i = 0; i < static_cast<int> (rate); ++i)
+        FilterBank bank;
+        bank.prepare (rate);
+        std::vector<float> left (kLength), right (kLength);
+        left[0] = 1.0e-3f;
+        for (int i = 0; i < kLength; i += Filter::kMaxBlock)
+            bank.process (m, routing, frames, frames, rate, left.data() + i, right.data() + i, jmin (Filter::kMaxBlock, kLength - i));
+        std::array<float, kPoints> result {};
+        for (int k = 0; k < kPoints; ++k)
         {
-            pts.push_back ({ x + stageWidth * static_cast<float> (i) / static_cast<float> (rate), stage.getLevel() });
-            stage.next();
+            const double hz = 20.0 * std::pow (1000.0, k / (kPoints - 1.0)), w = MathConstants<double>::twoPi * hz / rate;
+            const int length = jlimit (3000, kLength, static_cast<int> (100.0 * rate / hz)); // high tones need less time
+            const std::complex<double> turn (std::cos (w), -std::sin (w));
+            std::complex<double> phase (1.0, 0.0), sum;
+            for (int i = 0; i < length; ++i) { sum += phase * static_cast<double> (left[static_cast<size_t> (i)]); phase *= turn; }
+            result[static_cast<size_t> (k)] = Decibels::gainToDecibels (static_cast<float> (std::abs (sum)) * 1.0e3f, -90.0f);
         }
-        x += stageWidth;
+        return result;
     };
-    run (wa); run (wd); run (wh);
-    stage.noteOff();
-    run (wr);
-
-    const float sx = r.getX() + r.getWidth() * (wa + wd + wh) / total;
-    g.setColour (colours::track);
-    g.drawVerticalLine (roundToInt (sx), r.getY(), r.getBottom());
-    g.setColour (colours::dim);
-    g.setFont (font (14.0f));
-    g.drawText ("key up", Rectangle<float> (sx + 5.0f, r.getY(), 60.0f, 16.0f), Justification::left);
-
-    size_t k = 0;
-    drawCurve (g, *this, r, true, [&] (float t)
+    const auto at = [] (const auto& curve, float t)
     {
-        while (k + 1 < pts.size() && pts[k + 1].x / total <= t) ++k;
-        return r.getBottom() - pts[k].y * 0.9f * r.getHeight();
-    });
-}
-
-void LfoDisplay::draw (Graphics& g, Rectangle<float> r, const LayerValues& v)
-{
-    g.setColour (colours::track);
-    g.drawHorizontalLine (roundToInt (r.getCentreY()), r.getX(), r.getRight());
-    const auto shape = static_cast<LfoShape> (roundToInt (v.lfo[lfo::shape]));
-    drawCurve (g, *this, r, false, [&] (float t) { return r.getCentreY() - lfoValue (shape, t * 3.999, 5u) * 0.44f * r.getHeight(); });
+        const float place = jlimit (0.0f, 0.99999f, t) * (kPoints - 1);
+        const auto i = static_cast<size_t> (place);
+        return curve[i] + (curve[i + 1] - curve[i]) * (place - static_cast<float> (i));
+    };
+    if (used > 1)
+        for (int f = 0; f < kNumFilters; ++f)
+        {
+            if (models[f] == FilterModel::off) continue;
+            FilterModel alone[] { FilterModel::off, FilterModel::off, FilterModel::off };
+            alone[f] = models[f];
+            const auto curve = measure (alone, FilterRouting::serial);
+            Path p;
+            for (int i = 0; i <= 200; ++i)
+            {
+                const float t = static_cast<float> (i) / 200.0f;
+                const Point<float> pt (r.getX() + t * r.getWidth(), jlimit (r.getY(), r.getBottom(), yFor (at (curve, t))));
+                if (i == 0) p.startNewSubPath (pt); else p.lineTo (pt);
+            }
+            g.setColour (colours::dim.withAlpha (0.55f));
+            g.strokePath (p, PathStrokeType (1.2f));
+        }
+    const auto all = measure (models, static_cast<FilterRouting> (roundToInt (v.filterRouting)));
+    drawCurve (g, *this, r, true, [&] (float t) { return yFor (at (all, t)); });
 }
 
 ScopeDisplay::ScopeDisplay (AudioToGui& s) : source (s)

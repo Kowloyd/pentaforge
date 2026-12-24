@@ -6,19 +6,20 @@ void SynthEngine::prepare (double rate)
 {
     sampleRate = rate;
     voices.prepare (rate);
-    for (int l = 0; l < kNumLayers; ++l) { layers[l].values = &params.layers[l]; layers[l].patches = patches[l]; }
+    for (int l = 0; l < kNumLayers; ++l) { layers[l].values = &params.layers[l]; layers[l].patches = patches[l]; layers[l].shapes = &shapes[l]; }
     reset();
 }
 
 void SynthEngine::reset() noexcept
 {
     voices.reset();
-    for (auto& l : layers) l.lfoStart = l.lfoEnd = 0.0;
+    for (auto& l : layers) for (int i = 0; i < kNumLfos; ++i) l.lfoStart[i] = l.lfoEnd[i] = 0.0;
     snap = true;
 }
 
 void SynthEngine::valuesChanged() noexcept
 {
+    for (int l = 0; l < kNumLayers; ++l) layers[l].slots.find (params.layers[l]);
     const int total = juce::roundToInt (params.global[global::polyphony]);
     if (! params.dual()) { voices.setVoices (total, 0); return; }
     const int all = juce::jmax (2, total); // both layers need at least one voice
@@ -43,6 +44,22 @@ void SynthEngine::updatePatches (const FmPatchStore& store) noexcept
     patchRevision = revision;
     for (int l = 0; l < kNumLayers; ++l)
         for (int o = 0; o < kNumOscs; ++o) store.read (l, o, patches[l][o]);
+}
+
+void SynthEngine::updateShapes (const ModShapeStore& store) noexcept
+{
+    const int revision = store.getRevision();
+    if (revision == shapeRevision) return;
+    shapeRevision = revision;
+    for (int l = 0; l < kNumLayers; ++l) store.read (l, shapes[l]);
+}
+
+void SynthEngine::setTransport (double bpm, double beat, bool playing) noexcept
+{
+    tempo = juce::jlimit (20.0, 999.0, bpm);
+    songBeat = beat;
+    songPlaying = playing;
+    voices.setTempo (tempo);
 }
 
 void SynthEngine::noteOn (int key, int channel, float velocity, bool ignoreLayerChannel) noexcept
@@ -116,9 +133,14 @@ Frame SynthEngine::targetFor (int l) const noexcept
         for (int k = 0; k < kNumOperators; ++k) set (fr::fmLevel1 + k, p[osc::fmLevel1 + k]);
     }
     for (int k = 0; k < kNumLinks; ++k) f[(size_t) (fr::link + k)] = v.linkAmount[k];
-    f[fr::cutoff] = std::log2 (v.filter[flt::cutoff]);
-    f[fr::resonance] = v.filter[flt::resonance];
-    f[fr::keyTrack] = v.filter[flt::keyTrack];
+    for (int k = 0; k < kNumFilters; ++k)
+    {
+        const auto& p = v.filter[k];
+        const auto set = [&f, k] (int item, float x) { f[(size_t) fr::filter (k, item)] = x; };
+        set (fr::cutoff, std::log2 (p[flt::cutoff])); set (fr::resonance, p[flt::resonance]); set (fr::keyTrack, p[flt::keyTrack]);
+        set (fr::filterDrive, p[flt::drive]);         set (fr::morph, p[flt::morph]);         set (fr::envAmount, p[flt::envAmount]);
+        set (fr::modAmount, p[flt::modAmount]);       set (fr::input, p[flt::input]);         set (fr::output, p[flt::output]);
+    }
     f[fr::layerPan] = v.layer[layer::pan];
     const float balance = params.dual() ? params.global[global::balance] : 0.0f;
     f[fr::volume] = juce::Decibels::decibelsToGain (v.layer[layer::volume], kSilenceDb) * juce::jmin (1.0f, 1.0f + (l == 0 ? -balance : balance));
@@ -152,9 +174,21 @@ void SynthEngine::render (float* left, float* right, int numSamples) noexcept
             auto& c = layers[l];
             c.start = c.end;
             for (size_t i = 0; i < c.end.size(); ++i) glide (c.end[i], targets[l][i]);
-            c.lfoStart = c.lfoEnd;
-            c.lfoEnd += params.layers[l].lfo[lfo::rate] * n / sampleRate;
+            for (int i = 0; i < kNumLfos; ++i)
+            {
+                const auto* p = params.layers[l].lfo[i];
+                const double beats = kLfoBeats[juce::jlimit (0, kNumLfoSyncs - 1, static_cast<int> (p[lfo::sync]))];
+                c.lfoRate[i] = beats > 0.0 ? tempo / (60.0 * beats) : static_cast<double> (p[lfo::rate]);
+                c.lfoStart[i] = c.lfoEnd[i];
+                if (beats > 0.0 && songPlaying) // follows the song, also when it jumps
+                {
+                    c.lfoStart[i] = songBeat / beats;
+                    c.lfoEnd[i] = c.lfoStart[i];
+                }
+                c.lfoEnd[i] += c.lfoRate[i] * n / sampleRate;
+            }
         }
+        songBeat += tempo / 60.0 * n / sampleRate;
         voices.render (layers, params.global[global::tuning], params.global[global::bendRange], left + pos, right + pos, n);
 
         const float g0 = volume * bypassGain;

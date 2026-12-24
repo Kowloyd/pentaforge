@@ -6,7 +6,10 @@ constexpr int kMaxVoices = 16;
 constexpr int kNumLayers = 2;
 constexpr int kNumOscs = 3;
 constexpr int kNumLinks = 3;
-constexpr int kNumModSlots = 8;       // phase 7 raises this to 40
+constexpr int kNumModSlots = 40;
+constexpr int kNumFilters = 3;
+constexpr int kNumEnvelopes = 6;      // the first shapes the volume
+constexpr int kNumLfos = 6;
 constexpr int kMaxUnison = 8;
 constexpr int kChunkSize = 32;        // longest stretch rendered between control updates
 constexpr int kMaxOversampling = 4;
@@ -35,7 +38,14 @@ enum class ResonatorModel { string, bar, plate, membrane, bell, modal };
 enum class Exciter { strike, pluck, mallet, noise, bow, input };
 enum class FmWave { sine, triangle, saw, square, half, twice, wavetable, sample };
 enum class FmLink { pm, fm, am, ring };
-enum class LfoShape { sine, triangle, saw, square, sampleHold };
+enum class LfoShape { sine, triangle, saw, square, sampleHold, reverseSaw, random, smoothRandom, drawn };
+enum class FilterModel { lowPass12, lowPass24, highPass12, bandPass12, lowPass36, highPass24, notch, comb, formant, ladder, stateVariable, sem, diode, off };
+enum class FilterRouting { serial, parallel, split, join }; // split: 1 > (2 + 3), join: (1 + 2) > 3
+enum class Polarity { source, unipolar, bipolar };
+
+/** Lengths of a synchronised LFO cycle in quarter notes; the first entry means "not synchronised". */
+constexpr int kNumLfoSyncs = 17;
+constexpr double kLfoBeats[kNumLfoSyncs] { 0, 16, 8, 4, 3, 2, 4.0 / 3, 1.5, 1, 2.0 / 3, 0.75, 0.5, 1.0 / 3, 0.375, 0.25, 1.0 / 6, 0.125 };
 
 /** Which oscillator drives which: link 0 is 1>2, link 1 is 2>3, link 2 is 1>3. */
 struct Link { int from, to; };

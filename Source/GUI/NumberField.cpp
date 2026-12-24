@@ -88,7 +88,7 @@ void NumberField::paint (Graphics& g)
     const float alpha = isEnabled() ? 1.0f : 0.35f;
     g.setColour (colours::well);
     g.fillRoundedRectangle (r, 2.0f);
-    const double zero = format.low < 0.0 ? placeOf (0.0) : 0.0, now = placeOf (value);
+    const double zero = format.low < 0.0 ? placeOf (0.0) : format.zero, now = placeOf (value);
     g.setColour (findColour (accentDarkId, true).withMultipliedAlpha (alpha));
     g.fillRect (Rectangle<float>::leftTopRightBottom (r.getX() + r.getWidth() * static_cast<float> (jmin (zero, now)), r.getY() + 1.0f,
                                                       r.getX() + r.getWidth() * static_cast<float> (jmax (zero, now)), r.getBottom() - 1.0f));

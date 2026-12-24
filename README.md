@@ -1,4 +1,4 @@
-# Pentaforge 0.6.0 (faza 6)
+# Pentaforge 0.7.0 (faza 7)
 
 Softverski sintisajzer za ličnu upotrebu: C++17, JUCE 9.0.7, CMake. Radno ime.
 
@@ -14,10 +14,12 @@ Softverski sintisajzer za ličnu upotrebu: C++17, JUCE 9.0.7, CMake. Radno ime.
 - **Sampleovi:** WAV i AIFF, pretraživač fajlova, zone po klavijaturi, petlje, rezanje na djelove, prepoznavanje osnovnog tona
 - **Resonator:** žica, šipka, ploča, membrana, zvono i slobodan model; udarac, trzaj, batić, šum ili gudalo; povratna sprega
 - **FM Matrix:** šest operatora sa sopstvenim odnosom, talasom, fazom i ADSR-om; svaki može modulisati svaki (PM, FM, AM, ring) i samog sebe; 10 gotovih rasporeda; tabela ili sample kao talas operatora
-- **Filter i ADSR** po sloju
-- **Modulacija:** drugi envelope, jedan LFO i 8 slotova po sloju, 8 izvora i 140 odredišta
+- **Tri filtera po sloju**, 13 modela: LP 12/24/36, HP 12/24, BP, Notch, Comb, Formant, Ladder, State variable, SEM i Diode ladder; drive, ulazni i izlazni nivo, envelope i praćenje klavijature; serijski, paralelno ili dva hibridna rasporeda
+- **Šest envelopa po sloju:** AHDSR sa krivinom, petljom i jačinom udarca, ili crtani sa najviše 16 tačaka
+- **Šest LFO-a po sloju:** devet oblika uključujući crtani, sinhronizacija sa tempom i mjestom u pjesmi, faza, delay, fade in, one shot, smoothing
+- **Modulaciona matrica:** 40 slotova po sloju, 19 izvora i 165 odredišta; svaki slot ima jačinu, polaritet, krivinu, lag i prekidač
 - MIDI: note, sustain pedala, pitch bend, mod wheel, aftertouch (kanalni i po noti)
-- 492 parametra, čuvanje u projektu, Undo/Redo, bypass, prozor od 50 % do 150 %
+- 1256 parametara, čuvanje u projektu, Undo/Redo, bypass, prozor od 50 % do 150 %
 
 Projekti iz ranijih verzija otvaraju se i zvuče isto; uklonjen je samo nečujni DC pomak kod shapera. Sopstvene tabele se čuvaju u samom projektu.
 Sampleovi se ne čuvaju u projektu, već samo putanja do njih. Ako neki nedostaje, plugin to javlja i pamti podešavanja.
@@ -28,7 +30,7 @@ na macOS-u u `~/Library/Application Support`, na Linuxu u `~/.config`.
 
 ## Šta još ne postoji
 
-Ostali filteri, MPE, arpeggiator, sekvencer, efekti, randomize i preseti.
+MPE, arpeggiator, sekvencer, efekti, randomize i preseti.
 U interfejsu ih nema dok ne prorade. Raspored je u `Docs/ARHITEKTURA.md`.
 
 ## Kompajliranje

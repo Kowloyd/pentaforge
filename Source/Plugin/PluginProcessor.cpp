@@ -29,7 +29,16 @@ double PentaforgeProcessor::getTailLengthSeconds() const
 {
     penta::ParameterValues v;
     parameters.read (v);
-    return jmax (v.layers[0].ampEnv[penta::env::release], v.dual() ? v.layers[1].ampEnv[penta::env::release] : 0.0f);
+    const auto release = [&] (int l)
+    {
+        const auto* p = v.layers[l].env[0];
+        if (p[penta::env::type] < 0.5f) return p[penta::env::release];
+        const auto e = shapes.get (l).envelope[0];
+        float total = 0.0f;
+        for (int i = e.sustainPoint() + 1; i < e.numPoints(); ++i) total += e.point[i].time;
+        return total;
+    };
+    return jmax (release (0), v.dual() ? release (1) : 0.0f);
 }
 
 void PentaforgeProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
@@ -41,11 +50,16 @@ void PentaforgeProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& 
     synth.setTables (wavetables.acquire());
     synth.setSamples (samples.acquire());
     synth.updatePatches (patches);
-    double tempo = 120.0; // when the host does not say
+    synth.updateShapes (shapes);
+    double tempo = 120.0, beat = 0.0; // when the host does not say
+    bool playing = false;
     if (auto* transport = getPlayHead())
         if (const auto position = transport->getPosition())
+        {
             if (const auto bpm = position->getBpm()) tempo = *bpm;
-    synth.setTempo (tempo);
+            if (const auto ppq = position->getPpqPosition()) { beat = *ppq; playing = position->getIsPlaying(); }
+        }
+    synth.setTransport (tempo, beat, playing);
     const int total = buffer.getNumSamples();
 
     penta::NoteQueue::Event key;
@@ -93,6 +107,8 @@ void PentaforgeProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& 
     midi.clear();
 
     toGui.activeVoices.store (synth.voices.countActive(), std::memory_order_relaxed);
+    for (int l = 0; l < penta::kNumLayers; ++l)
+        for (int i = 0; i < penta::kNumLfos; ++i) toGui.lfo[l][i].store (synth.voices.getLfo (l, i), std::memory_order_relaxed);
     for (int n = 0; n < 128; ++n)
         toGui.heldNotes[static_cast<size_t> (n)].store (synth.voices.isNoteHeld (n), std::memory_order_relaxed);
 
@@ -116,6 +132,8 @@ void PentaforgeProcessor::getStateInformation (MemoryBlock& dest)
     tree.appendChild (samples.save(), nullptr);
     tree.removeChild (tree.getChildWithName (penta::FmPatchStore::kTreeType), nullptr);
     tree.appendChild (patches.save(), nullptr);
+    tree.removeChild (tree.getChildWithName (penta::ModShapeStore::kTreeType), nullptr);
+    tree.appendChild (shapes.save(), nullptr);
     if (const auto xml = tree.createXml()) copyXmlToBinary (*xml, dest);
 }
 
@@ -136,6 +154,8 @@ void PentaforgeProcessor::setStateInformation (const void* data, int size)
     tree.removeChild (tree.getChildWithName (penta::SampleStore::kTreeType), nullptr);
     patches.load (tree.getChildWithName (penta::FmPatchStore::kTreeType));
     tree.removeChild (tree.getChildWithName (penta::FmPatchStore::kTreeType), nullptr);
+    shapes.load (tree.getChildWithName (penta::ModShapeStore::kTreeType));
+    tree.removeChild (tree.getChildWithName (penta::ModShapeStore::kTreeType), nullptr);
     state.replaceState (tree);
     undo.clear();
 }

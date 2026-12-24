@@ -7,7 +7,7 @@ using namespace juce;
 
 namespace
 {
-constexpr int kPhase1 = 1, kPhase2 = 2, kPhase3 = 3, kPhase4 = 4, kPhase5 = 5, kPhase6 = 6; // version hints: hosts sort by them, so each phase gets a higher one
+constexpr int kPhase1 = 1, kPhase2 = 2, kPhase3 = 3, kPhase4 = 4, kPhase5 = 5, kPhase6 = 6, kPhase7 = 7; // version hints: hosts sort by them, so each phase gets a higher one
 
 NormalisableRange<float> logRange (float lo, float hi)
 {
@@ -164,45 +164,79 @@ void addLayer (AudioProcessorValueTreeState::ParameterLayout& layout, int l)
         }
     }));
 
-    layout.add (makeGroup (prefix + "flt1", "Layer " + letter + " Filter 1", [&] (Builder b)
+    const Attr gainText = format ([] (float v) { return withUnit (v, 1, " dB"); }, number);
+    for (int f = 0; f < kNumFilters; ++f)
+        layout.add (makeGroup (prefix + "flt" + String (f + 1), "Layer " + letter + " Filter " + String (f + 1), [&] (Builder b)
+        {
+            const int h = f == 0 ? old (true) : kPhase7;
+            const auto n = [&] (const char* t) { return letter + " Filter" + String (f + 1) + " " + t; };
+            const auto id = [&] (int p) { return ids::filter (l, f, p); };
+            b.choice (id (flt::mode), n ("Mode"), { "LP 12", "LP 24", "HP 12", "BP 12", "LP 36", "HP 24", "Notch", "Comb", "Formant", "Ladder", "State variable", "SEM", "Diode ladder", "Off" },
+                      f == 0 ? 1 : static_cast<int> (FilterModel::off), h);
+            b.real (id (flt::cutoff), n ("Cutoff"), logRange (kMinCutoffHz, kMaxCutoffHz), 6000.0f, hertz, h);
+            b.real (id (flt::resonance), n ("Resonance"), unit, 0.1f, percent, h);
+            b.real (id (flt::keyTrack), n ("Key Tracking"), unit, f == 0 ? 0.3f : 0.0f, percent, h);
+            b.real (id (flt::drive), n ("Drive"), unit, 0.0f, percent, kPhase7);
+            b.real (id (flt::morph), n ("Morph"), unit, 0.0f, percent, kPhase7);
+            b.real (id (flt::envAmount), n ("Envelope Amount"), bipolar, 0.0f, signedPercent, kPhase7);
+            b.choice (id (flt::envSource), n ("Envelope"), { "Envelope 1", "Envelope 2", "Envelope 3", "Envelope 4", "Envelope 5", "Envelope 6" }, 1, kPhase7);
+            b.real (id (flt::modAmount), n ("Modulation Amount"), { 0.0f, 2.0f }, 1.0f, percent, kPhase7);
+            b.real (id (flt::input), n ("Input Gain"), { -24.0f, 24.0f, 0.1f }, 0.0f, gainText, kPhase7);
+            b.real (id (flt::output), n ("Output Gain"), { -24.0f, 24.0f, 0.1f }, 0.0f, gainText, kPhase7);
+        }));
+    layout.add (makeGroup (prefix + "flt", "Layer " + letter + " Filter Routing", [&] (Builder b)
     {
-        const int h = old (true);
-        b.choice (ids::filter (l, flt::mode), letter + " Filter1 Mode", { "LP 12", "LP 24", "HP 12", "BP 12" }, 1, h);
-        b.real (ids::filter (l, flt::cutoff), letter + " Filter1 Cutoff", logRange (kMinCutoffHz, kMaxCutoffHz), 6000.0f, hertz, h);
-        b.real (ids::filter (l, flt::resonance), letter + " Filter1 Resonance", unit, 0.1f, percent, h);
-        b.real (ids::filter (l, flt::keyTrack), letter + " Filter1 Key Tracking", unit, 0.3f, percent, h);
+        b.choice (ids::filterRouting (l), letter + " Filter Routing", { "Serial", "Parallel", "1 > 2+3", "1+2 > 3" }, 0, kPhase7);
     }));
 
-    const auto envelope = [&] (Builder b, const String& name, auto idFor, float a, float d, float s, float r, int h)
-    {
-        b.real (idFor (env::attack), name + " Attack", logRange (0.001f, 10.0f), a, seconds, h);
-        b.real (idFor (env::decay), name + " Decay", logRange (0.005f, 20.0f), d, seconds, h);
-        b.real (idFor (env::sustain), name + " Sustain", unit, s, percent, h);
-        b.real (idFor (env::release), name + " Release", logRange (0.005f, 20.0f), r, seconds, h);
-    };
-    layout.add (makeGroup (prefix + "env1", "Layer " + letter + " Amp Envelope", [&] (Builder b)
-    {
-        envelope (b, letter + " Env1", [l] (int p) { return ids::ampEnv (l, p); }, 0.005f, 0.6f, 0.7f, 0.35f, old (true));
-        b.real (ids::velocity (l), letter + " Env1 Velocity", unit, 0.6f, percent, old (true));
-    }));
-    layout.add (makeGroup (prefix + "env2", "Layer " + letter + " Mod Envelope", [&] (Builder b)
-    {
-        envelope (b, letter + " Env2", [l] (int p) { return ids::modEnv (l, p); }, 0.005f, 0.4f, 0.0f, 0.3f, kPhase2);
-    }));
-    layout.add (makeGroup (prefix + "lfo1", "Layer " + letter + " LFO 1", [&] (Builder b)
-    {
-        b.choice (ids::lfo (l, lfo::shape), letter + " LFO1 Shape", { "Sine", "Triangle", "Saw", "Square", "S&H" }, 0);
-        b.real (ids::lfo (l, lfo::rate), letter + " LFO1 Rate", logRange (0.02f, 40.0f), 4.0f, slowHz);
-        b.choice (ids::lfo (l, lfo::retrigger), letter + " LFO1 Start", { "Free", "Each note" }, 1);
-    }));
+    for (int e = 0; e < kNumEnvelopes; ++e)
+        layout.add (makeGroup (prefix + "env" + String (e + 1), "Layer " + letter + (e == 0 ? String (" Amp Envelope") : " Envelope " + String (e + 1)), [&] (Builder b)
+        {
+            const int h = e == 0 ? old (true) : e == 1 ? kPhase2 : kPhase7;
+            const auto n = [&] (const char* t) { return letter + " Env" + String (e + 1) + " " + t; };
+            const auto id = [&] (int p) { return ids::env (l, e, p); };
+            b.real (id (env::attack), n ("Attack"), logRange (0.001f, 10.0f), 0.005f, seconds, h);
+            b.real (id (env::decay), n ("Decay"), logRange (0.005f, 20.0f), e == 0 ? 0.6f : 0.4f, seconds, h);
+            b.real (id (env::sustain), n ("Sustain"), unit, e == 0 ? 0.7f : 0.0f, percent, h);
+            b.real (id (env::release), n ("Release"), logRange (0.005f, 20.0f), e == 0 ? 0.35f : 0.3f, seconds, h);
+            b.real (id (env::velocity), n ("Velocity"), unit, e == 0 ? 0.6f : 0.0f, percent, e == 0 ? h : kPhase7);
+            b.real (id (env::hold), n ("Hold"), { 0.0f, 10.0f, 0.0f, 0.3f }, 0.0f, seconds, kPhase7);
+            b.real (id (env::curve), n ("Curve"), bipolar, 0.0f, signedPercent, kPhase7);
+            b.choice (id (env::loop), n ("Loop"), { "Off", "Loop" }, 0, kPhase7);
+            b.choice (id (env::type), n ("Type"), { "AHDSR", "Points" }, 0, kPhase7);
+        }));
+
+    for (int i = 0; i < kNumLfos; ++i)
+        layout.add (makeGroup (prefix + "lfo" + String (i + 1), "Layer " + letter + " LFO " + String (i + 1), [&] (Builder b)
+        {
+            const int h = i == 0 ? kPhase2 : kPhase7;
+            const auto n = [&] (const char* t) { return letter + " LFO" + String (i + 1) + " " + t; };
+            const auto id = [&] (int p) { return ids::lfo (l, i, p); };
+            b.choice (id (lfo::shape), n ("Shape"), { "Sine", "Triangle", "Saw", "Square", "S&H", "Reverse saw", "Random", "Smooth random", "Drawn" }, 0, h);
+            b.real (id (lfo::rate), n ("Rate"), logRange (0.02f, 40.0f), 4.0f, slowHz, h);
+            b.choice (id (lfo::retrigger), n ("Start"), { "Free", "Each note" }, 1, h);
+            b.choice (id (lfo::sync), n ("Sync"), { "Off", "4 bars", "2 bars", "1 bar", "1/2 dot", "1/2", "1/2 T", "1/4 dot", "1/4", "1/4 T", "1/8 dot", "1/8", "1/8 T", "1/16 dot", "1/16", "1/16 T", "1/32" }, 0, kPhase7);
+            b.real (id (lfo::phase), n ("Phase"), unit, 0.0f, degrees, kPhase7);
+            b.real (id (lfo::delay), n ("Delay"), { 0.0f, 10.0f, 0.0f, 0.3f }, 0.0f, seconds, kPhase7);
+            b.real (id (lfo::fade), n ("Fade In"), { 0.0f, 10.0f, 0.0f, 0.3f }, 0.0f, seconds, kPhase7);
+            b.choice (id (lfo::oneShot), n ("Run"), { "Repeat", "One shot" }, 0, kPhase7);
+            b.real (id (lfo::smooth), n ("Smoothing"), unit, 0.0f, percent, kPhase7);
+        }));
+
     layout.add (makeGroup (prefix + "mod", "Layer " + letter + " Modulation", [&] (Builder b)
     {
         for (int s = 0; s < kNumModSlots; ++s)
         {
+            const int h = s < 8 ? kPhase2 : kPhase7;
             const auto n = letter + " Mod" + String (s + 1);
-            b.choice (ids::mod (l, s, ids::Slot::source), n + " Source", mod::sourceNames(), 0, kPhase2, false);
-            b.choice (ids::mod (l, s, ids::Slot::destination), n + " Destination", mod::destinationNames(), 0, kPhase2, false);
-            b.real (ids::mod (l, s, ids::Slot::amount), n + " Amount", bipolar, 0.0f, signedPercent);
+            const auto id = [&] (int p) { return ids::mod (l, s, p); };
+            b.choice (id (slot::source), n + " Source", mod::sourceNames(), 0, h, false);
+            b.choice (id (slot::destination), n + " Destination", mod::destinationNames(), 0, h, false);
+            b.real (id (slot::amount), n + " Amount", bipolar, 0.0f, signedPercent, h);
+            b.choice (id (slot::polarity), n + " Polarity", { "Source", "Unipolar", "Bipolar" }, 0, kPhase7, false);
+            b.real (id (slot::curve), n + " Curve", bipolar, 0.0f, signedPercent, kPhase7);
+            b.real (id (slot::lag), n + " Lag", { 0.0f, 5.0f, 0.0f, 0.3f }, 0.0f, seconds, kPhase7);
+            b.choice (id (slot::on), n + " On", { "Off", "On" }, 1, kPhase7);
         }
     }));
     layout.add (makeGroup (prefix + "layer", "Layer " + letter, [&] (Builder b)
@@ -266,16 +300,15 @@ ParameterManager::ParameterManager (AudioProcessorValueTreeState& s)
             bind (v.linkMode[k], ids::link (l, k, false));
             bind (v.linkAmount[k], ids::link (l, k, true));
         }
-        for (int p = 0; p < flt::count; ++p) bind (v.filter[p], ids::filter (l, p));
-        for (int p = 0; p < env::count; ++p) { bind (v.ampEnv[p], ids::ampEnv (l, p)); bind (v.modEnv[p], ids::modEnv (l, p)); }
-        bind (v.velocity, ids::velocity (l));
-        for (int p = 0; p < lfo::count; ++p) bind (v.lfo[p], ids::lfo (l, p));
+        for (int f = 0; f < kNumFilters; ++f)
+            for (int p = 0; p < flt::count; ++p) bind (v.filter[f][p], ids::filter (l, f, p));
+        bind (v.filterRouting, ids::filterRouting (l));
+        for (int e = 0; e < kNumEnvelopes; ++e)
+            for (int p = 0; p < env::count; ++p) bind (v.env[e][p], ids::env (l, e, p));
+        for (int i = 0; i < kNumLfos; ++i)
+            for (int p = 0; p < lfo::count; ++p) bind (v.lfo[i][p], ids::lfo (l, i, p));
         for (int m = 0; m < kNumModSlots; ++m)
-        {
-            bind (v.modSource[m], ids::mod (l, m, ids::Slot::source));
-            bind (v.modDestination[m], ids::mod (l, m, ids::Slot::destination));
-            bind (v.modAmount[m], ids::mod (l, m, ids::Slot::amount));
-        }
+            for (int p = 0; p < slot::count; ++p) bind (v.mod[m][p], ids::mod (l, m, p));
         for (int p = 0; p < layer::count; ++p) bind (v.layer[p], ids::layer (l, p));
     }
     for (int p = 0; p < global::count; ++p) bind (shape.global[p], ids::global (p));

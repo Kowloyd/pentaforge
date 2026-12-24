@@ -15,6 +15,7 @@ public:
     Knob (State&, const juce::String& parameterID, const juce::String& caption);
     void resized() override;
     void enablementChanged() override;
+    void setCaption (const juce::String& t) { label.setText (t, juce::dontSendNotification); }
 
 private:
     juce::Label label;

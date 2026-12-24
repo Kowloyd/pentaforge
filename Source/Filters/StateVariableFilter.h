@@ -42,23 +42,6 @@ public:
         return b.tick (low, c.g, c.k2, band);
     }
 
-    /** Gain at a frequency, used for the response display. */
-    static float magnitude (const Coefficients& c, FilterMode mode, float hz, double sampleRate) noexcept
-    {
-        const float w = static_cast<float> (std::tan (3.14159265358979 * std::min (hz / sampleRate, 0.499))) / c.g;
-        const auto section = [w] (float k) { return std::sqrt ((1 - w * w) * (1 - w * w) + k * k * w * w); };
-        const float d = section (c.k1);
-        switch (mode)
-        {
-            case FilterMode::lowPass12:  return 1.0f / d;
-            case FilterMode::lowPass24:  return 1.0f / (d * section (c.k2));
-            case FilterMode::highPass12: return w * w / d;
-            case FilterMode::bandPass12: return c.k1 * w / d;
-        }
-        return 0.0f;
-    }
-
-private:
     struct Section
     {
         float s1 = 0.0f, s2 = 0.0f;
@@ -73,6 +56,8 @@ private:
             return low;
         }
     };
+
+private:
     Section a, b;
 };
 }

@@ -1,6 +1,7 @@
 #pragma once
 #include "LayerView.h"
 #include "../SampleButton.h"
+#include "../ShapeEditors.h"
 #include "../TableChoice.h"
 
 namespace penta
@@ -48,13 +49,15 @@ public:
     void resized() override;
 
 private:
-    void refresh() override { routing.refresh(); }
+    void refresh() override;
     RoutingPanel routing;
     Panel filter, env, out { "OUTPUT, BOTH LAYERS" };
     FilterDisplay response;
-    EnvelopeDisplay curve;
+    EnvelopeEditor curve;
     ScopeDisplay scope;
-    ChoiceRow mode;
-    Knob cutoff, resonance, keyTrack, attack, decay, sustain, release, velocity, volume;
+    LfoLights lights;
+    Choice mode;
+    juce::TextButton allFilters { "ALL FILTERS" };
+    Knob cutoff, resonance, drive, envAmount, keyTrack, attack, decay, sustain, release, velocity, volume;
 };
 }

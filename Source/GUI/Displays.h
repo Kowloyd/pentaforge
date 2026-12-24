@@ -14,10 +14,12 @@ struct EditorContext
     AudioToGui& audio;
     SampleStore& samples;
     FmPatchStore& patches;
+    ModShapeStore& shapes;
     std::function<void (int oscillator)> editTable;   // opens the wavetable editor for the current layer
     std::function<void (int oscillator)> editSamples; // opens the granular page
     std::function<void (int oscillator)> editResonator;
     std::function<void (int oscillator)> editFm;
+    std::function<void()> editFilters;
 };
 
 /** Draws the outline of a sample: the highest and lowest value under every pixel. */
@@ -70,28 +72,9 @@ private:
 };
 void drawModes (juce::Graphics&, juce::Rectangle<float>, const float* oscillatorValues, juce::Colour weak, juce::Colour strong, bool labels);
 
-/** The filter's gain curve, calculated from its real coefficients. */
+/** The gain of all filters together, measured on the real ones with a short click, and of
+    each filter alone if there is more than one. */
 class FilterDisplay final : public ParameterDisplay
-{
-public:
-    using ParameterDisplay::ParameterDisplay;
-private:
-    void draw (juce::Graphics&, juce::Rectangle<float>, const LayerValues&) override;
-};
-
-/** An envelope, produced by running the real one. */
-class EnvelopeDisplay final : public ParameterDisplay
-{
-public:
-    enum class Which { amp, mod };
-    EnvelopeDisplay (State& s, int l, Which w) : ParameterDisplay (s, l), which (w) {}
-private:
-    void draw (juce::Graphics&, juce::Rectangle<float>, const LayerValues&) override;
-    Which which;
-};
-
-/** Four cycles of the LFO shape. */
-class LfoDisplay final : public ParameterDisplay
 {
 public:
     using ParameterDisplay::ParameterDisplay;

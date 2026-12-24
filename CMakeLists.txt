@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Pentaforge VERSION 0.6.0 LANGUAGES C CXX)
+project(Pentaforge VERSION 0.7.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -62,7 +62,11 @@ target_sources(PentaforgeShared INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Controls.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Displays.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/KeyboardView.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Filters/Filter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Envelopes/ModShapes.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/NumberField.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/MatrixControls.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/ShapeEditors.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/TableChoice.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/SampleButton.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/MainPage.cpp
@@ -72,6 +76,8 @@ target_sources(PentaforgeShared INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/WavetablePage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/GranularPage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/FmPage.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/FilterPage.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/MatrixPage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/ResonatorPage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/SystemPage.cpp)
 target_include_directories(PentaforgeShared INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
