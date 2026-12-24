@@ -972,7 +972,8 @@ void testParameters()
                 if (playing) { r.set (ids::arp (l, penta::arp::rate), 10); r.set (ids::seq (l, penta::seq::rate), 10); r.set (ids::seq (l, penta::seq::length), 3); }
                 if (id.contains ("_seq_") || id.contains ("_clock_")) { r.set (ids::seq (l, penta::seq::mode), 2); auto q = penta::SeqPattern::empty(); for (int i = 0; i < 32; ++i) { q.step[i].on = 1; q.step[i].note = (float) (i % 7 * 2); } r.p.sequences.set (l, q); }
                 if (id.contains ("tempo")) r.set (ids::clock (l, penta::clk::source), 1);
-                if (id == "g_mpe_upper") r.set (ids::global (penta::global::mpe), 2); else if (id.startsWith ("g_mpe_") && id != "g_mpe_mode") r.set (ids::global (penta::global::mpe), 1);
+                if (id == "g_mpe_upper") r.set (ids::global (penta::global::mpe), 2);
+                else if (id.startsWith ("g_mpe_") && id != "g_mpe_mode") r.set (ids::global (penta::global::mpe), 1);
                 if (id.endsWith ("_clock_source")) r.set (ids::clock (l, penta::clk::tempo), 170); // the host plays at 120
                 if (id == "g_mpe_lower") r.set (id, 3);
                 if (id == "g_mpe_upper") r.set (id, 14);
@@ -1162,7 +1163,7 @@ void testSpeed()
     struct Case { const char* name; int oscs, unison, link; bool shaper; double limit; };
     for (const auto& c : { Case { "one oscillator", 1, 1, 0, false, 10 }, Case { "three oscillators", 3, 1, 0, false, 15 }, Case { "three oscillators, unison 8", 3, 8, 0, false, 50 },
                            Case { "PM routing", 3, 1, 2, false, 50 }, Case { "cross modulation", 3, 1, 5, false, 70 }, Case { "unison 8, PM, shapers (budget limits)", 3, 8, 2, true, 60 },
-                           Case { "unison 8, cross, shapers (worst case)", 3, 8, 5, true, 95 }, Case { "wavetable, three oscillators", -3, 1, 0, false, 30 }, Case { "wavetable, unison 8, PM, shapers", -3, 8, 2, true, 85 }, Case { "granular, three dense clouds", -9, 1, 0, false, 60 }, Case { "resonator, three full bodies", -12, 1, 0, false, 60 }, Case { "FM Matrix, one with six operators", -21, 1, 0, false, 40 }, Case { "FM Matrix, three with six operators", -23, 1, 0, false, 90 }, Case { "FM Matrix, three with loops between operators", -24, 1, 0, false, 140 }, Case { "three ladder filters", -31, 1, 0, false, 80 }, Case { "40 slots, three linear filters", -41, 1, 0, false, 40 }, Case { "ten effects at once", -51, 1, 0, false, 60 } })
+                           Case { "unison 8, cross, shapers (worst case)", 3, 8, 5, true, 95 }, Case { "wavetable, three oscillators", -3, 1, 0, false, 30 }, Case { "wavetable, unison 8, PM, shapers", -3, 8, 2, true, 85 }, Case { "granular, three dense clouds", -9, 1, 0, false, 60 }, Case { "resonator, three full bodies", -12, 1, 0, false, 60 }, Case { "FM Matrix, one with six operators", -21, 1, 0, false, 40 }, Case { "FM Matrix, three with six operators", -23, 1, 0, false, 80 }, Case { "FM Matrix, three with loops between operators", -24, 1, 0, false, 110 }, Case { "three ladder filters", -31, 1, 0, false, 80 }, Case { "40 slots, three linear filters", -41, 1, 0, false, 40 }, Case { "ten effects at once", -51, 1, 0, false, 60 } })
     {
         Rig r (48000, 256); MidiBuffer m; r.set (ids::sustain, 1);
         for (int i = 0; i < 16; ++i) m.addEvent (MidiMessage::noteOn (1, 36 + i * 3, 1.0f), 0);

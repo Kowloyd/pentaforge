@@ -40,10 +40,13 @@ private:
     static constexpr int kLate = 4;
     static constexpr int kMaxBlock = kChunkSize * kMaxOversampling;
 
-    /** Calculates one operator from sample `begin` up to `end`. */
-    void run (int index, const OscillatorInputs&, int begin, int end) noexcept;
-    template <typename Wave>
-    void runWave (Operator&, float* out, const OscillatorInputs&, int begin, int end, const Ramp* feedback, bool bent, Wave) noexcept;
+    /** Finds operators that wait for each other, and an order for everything else. */
+    void findOrder() noexcept;
+    /** Calculates one operator for n samples from `begin`. Fixed is n where the compiler knows it, else 0. */
+    template <int Fixed>
+    void run (int index, const OscillatorInputs&, int begin, int n) noexcept;
+    template <int Fixed, typename Wave>
+    void runWave (Operator&, float* out, const OscillatorInputs&, int begin, int n, const Ramp* feedback, bool bent, bool strong, Wave) noexcept;
     void chooseMedia (const OscillatorBlock&) noexcept;
 
     double sampleRate = 44100.0;
@@ -53,7 +56,8 @@ private:
     FmLink types[kNumOperators][kNumOperators] {};     // a type changes only while its amount is near zero
     Connection connections[kNumOperators][kNumOperators];
     int numConnections[kNumOperators] {};
-    bool fresh = true, loops = false;                  // loops: a lower operator drives a higher one
+    bool fresh = true;
+    int order[kNumOperators] {}, groupEnd[kNumOperators] {}, numGroups = 0; // groups of operators in a loop, in the order of calculation
     float signal[kNumOperators][kMaxBlock + kLate] {}; // outputs, after the last kLate values of the block before
     float offsets[kMaxBlock] {}, bends[kMaxBlock] {}, strengths[kMaxBlock] {};
     float startPhase = 0.0f, normal = 1.0f;

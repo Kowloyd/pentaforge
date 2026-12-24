@@ -120,12 +120,8 @@ void FmMatrixEngine::beginBlock (const OscillatorBlock& b) noexcept
             if (ops[to].used)
                 for (int c = 0; c < numConnections[to]; ++c) ops[connections[to][c].from].used = true;
 
-    loops = false;
-    for (int to = 0; to < kNumOperators; ++to)
-    {
-        if (! ops[to].used) { std::fill_n (signal[to], kLate, 0.0f); ops[to].before = 0.0f; continue; }
-        for (int c = 0; c < numConnections[to]; ++c) loops = loops || connections[to][c].from < to;
-    }
+    for (int k = 0; k < kNumOperators; ++k) if (! ops[k].used) { std::fill_n (signal[k], kLate, 0.0f); ops[k].before = 0.0f; }
+    findOrder();
 
     const auto& tables = BandlimitedTables::get();
     int carrier = 0;
@@ -182,20 +178,58 @@ void FmMatrixEngine::beginBlock (const OscillatorBlock& b) noexcept
     fresh = false;
 }
 
-/** The part all waves share: phase, sync and feedback. `wave (phase, i)` gives one value. */
-template <typename Wave>
-void FmMatrixEngine::runWave (Operator& o, float* out, const OscillatorInputs& in, int begin, int end, const Ramp* feedback, bool bent, Wave wave) noexcept
+void FmMatrixEngine::findOrder() noexcept
 {
+    unsigned needs[kNumOperators] {}; // bit k: needs operator k, directly or through others
+    for (int k = 0; k < kNumOperators; ++k)
+        if (ops[k].used) for (int c = 0; c < numConnections[k]; ++c) needs[k] |= 1u << connections[k][c].from;
+    for (int via = 0; via < kNumOperators; ++via)
+        for (auto& n : needs) if (n >> via & 1u) n |= needs[via];
+
+    unsigned done = 0;
+    int count = 0;
+    numGroups = 0;
+    const auto place = [&] (int k) { order[count++] = k; done |= 1u << k; };
+    for (int pass = 0; pass < kNumOperators; ++pass)
+        for (int k = kNumOperators; --k >= 0;)
+        {
+            if (! ops[k].used || (done >> k & 1u)) continue;
+            unsigned group = 1u << k;
+            for (int other = 0; other < kNumOperators; ++other)
+                if ((needs[k] >> other & 1u) && (needs[other] >> k & 1u)) group |= 1u << other;
+            if ((needs[k] & ~group & ~done) != 0) continue; // something has to come first
+            for (int member = kNumOperators; --member >= 0;) if (group >> member & 1u) place (member);
+            groupEnd[numGroups++] = count;
+        }
+}
+
+/** The part all waves share: phase, sync and feedback. `wave (phase, i)` gives one value. */
+template <int Fixed, typename Wave>
+void FmMatrixEngine::runWave (Operator& o, float* out, const OscillatorInputs& in, int begin, int length, const Ramp* feedback, bool bent, bool strong, Wave wave) noexcept
+{
+    const int n = Fixed > 0 ? Fixed : length;
     const std::uint32_t step = toPhase (o.increment);
     const float increment = static_cast<float> (o.increment);
     std::uint32_t phase = o.phase;
     float last = out[begin - 1], before = o.before;
-    for (int i = begin; i < end; ++i)
+    if (feedback == nullptr && in.sync == nullptr) // no sample needs the one before
+    {
+        std::uint32_t places[static_cast<size_t> (Fixed > 0 ? Fixed : kMaxBlock)];
+        if (bent) for (int j = 0; j < n; ++j) { places[j] = phase + toPhase (offsets[begin + j]); phase += step + toPhase (increment * bends[begin + j]); }
+        else { for (int j = 0; j < n; ++j) places[j] = phase + static_cast<std::uint32_t> (j) * step + toPhase (offsets[begin + j]); phase += static_cast<std::uint32_t> (n) * step; }
+        const Ramp gain = o.gain;
+        if (strong) for (int j = 0; j < n; ++j) out[begin + j] = wave (places[j], begin + j) * strengths[begin + j] * gain.at (j);
+        else        for (int j = 0; j < n; ++j) out[begin + j] = wave (places[j], begin + j) * gain.at (j);
+        o.phase = phase;
+        o.before = n > 1 ? out[begin + n - 2] : last;
+        return;
+    }
+    for (int i = begin; i < begin + n; ++i)
     {
         if (in.sync != nullptr && in.sync[i] >= 0.0f) phase = toPhase (startPhase);
         float offset = offsets[i];
         if (feedback != nullptr) offset += feedback->at (i - begin) * 0.5f * (last + before); // averaging keeps strong feedback from turning into noise
-        const float value = wave (phase + toPhase (offset), i) * strengths[i] * o.gain.at (i - begin);
+        const float value = wave (phase + toPhase (offset), i) * (strong ? strengths[i] : 1.0f) * o.gain.at (i - begin);
         phase += bent ? step + toPhase (increment * bends[i]) : step;
         before = last;
         out[i] = last = value;
@@ -204,39 +238,40 @@ void FmMatrixEngine::runWave (Operator& o, float* out, const OscillatorInputs& i
     o.before = before;
 }
 
-void FmMatrixEngine::run (int index, const OscillatorInputs& in, int begin, int end) noexcept
+template <int Fixed>
+void FmMatrixEngine::run (int index, const OscillatorInputs& in, int begin, int length) noexcept
 {
     auto& o = ops[index];
-    const int n = end - begin;
+    const int n = Fixed > 0 ? Fixed : length;
     float* out = signal[index] + kLate;
-    const bool outer = in.frequency != nullptr;
-    bool bent = outer;
+    float *offset = offsets + begin, *bend = bends + begin, *strength = strengths + begin;
+    bool bent = in.frequency != nullptr, strong = false;
     Ramp* feedback = nullptr;
-    for (int i = begin; i < end; ++i) strengths[i] = 1.0f;
-    if (in.phase != nullptr) std::copy (in.phase + begin, in.phase + end, offsets + begin);
-    else                     std::fill (offsets + begin, offsets + end, 0.0f);
-    if (outer) std::copy (in.frequency + begin, in.frequency + end, bends + begin);
-    else       std::fill (bends + begin, bends + end, 0.0f);
+    if (in.phase != nullptr) std::copy_n (in.phase + begin, n, offset);
+    else                     std::fill_n (offset, n, 0.0f);
+    if (bent) std::copy_n (in.frequency + begin, n, bend);
+    else      std::fill_n (bend, n, 0.0f);
 
     for (int c = 0; c < numConnections[index]; ++c)
     {
         auto& link = connections[index][c];
         if (link.from == index) { feedback = &link.amount; continue; }
-        const float* source = signal[link.from] + (link.from > index ? kLate : 0); // a lower operator is heard late
+        const float* source = signal[link.from] + (link.from > index ? kLate : 0) + begin; // a lower operator is heard late
         const Ramp a = link.amount;
+        if (! strong && (link.type == FmLink::am || link.type == FmLink::ring)) { std::fill_n (strength, n, 1.0f); strong = true; }
         switch (link.type)
         {
-            case FmLink::pm:   for (int i = begin; i < end; ++i) offsets[i] += a.at (i - begin) * source[i]; break;
-            case FmLink::fm:   for (int i = begin; i < end; ++i) bends[i] += a.at (i - begin) * source[i]; bent = true; break;
-            case FmLink::am:   for (int i = begin; i < end; ++i) strengths[i] *= 1.0f + a.at (i - begin) * 0.5f * (source[i] - 1.0f); break;
-            case FmLink::ring: for (int i = begin; i < end; ++i) strengths[i] *= 1.0f + a.at (i - begin) * (source[i] - 1.0f); break;
+            case FmLink::pm:   for (int j = 0; j < n; ++j) offset[j] += a.at (j) * source[j]; break;
+            case FmLink::fm:   for (int j = 0; j < n; ++j) bend[j] += a.at (j) * source[j]; bent = true; break;
+            case FmLink::am:   for (int j = 0; j < n; ++j) strength[j] *= 1.0f + a.at (j) * 0.5f * (source[j] - 1.0f); break;
+            case FmLink::ring: for (int j = 0; j < n; ++j) strength[j] *= 1.0f + a.at (j) * (source[j] - 1.0f); break;
         }
         link.amount.skip (n);
     }
 
     const auto& tables = BandlimitedTables::get();
     const float* sine = tables.sine();
-    const auto go = [&] (auto wave) { runWave (o, out, in, begin, end, feedback, bent, wave); };
+    const auto go = [&] (auto wave) { runWave<Fixed> (o, out, in, begin, n, feedback, bent, strong, wave); };
     switch (o.wave)
     {
         case FmWave::sine:     go ([sine] (std::uint32_t p, int) { return sineAt (sine, p); }); break;
@@ -258,15 +293,15 @@ void FmMatrixEngine::run (int index, const OscillatorInputs& in, int begin, int 
         {
             // A sample has a place of its own rather than a phase in a cycle.
             float last = out[begin - 1];
-            for (int i = begin; i < end; ++i)
+            for (int i = begin; i < begin + n; ++i)
             {
                 float value = 0.0f;
                 if (zone != nullptr)
                 {
                     if (in.sync != nullptr && in.sync[i] >= 0.0f) o.samplePosition = zone->start;
-                    float offset = offsets[i];
-                    if (feedback != nullptr) offset += feedback->at (i - begin) * 0.5f * (last + o.before);
-                    value = media.at (i) * zone->audio->read (o.level, 0, o.samplePosition + offset * o.period) * strengths[i] * o.gain.at (i - begin);
+                    float place = offsets[i];
+                    if (feedback != nullptr) place += feedback->at (i - begin) * 0.5f * (last + o.before);
+                    value = media.at (i) * zone->audio->read (o.level, 0, o.samplePosition + place * o.period) * (strong ? strengths[i] : 1.0f) * o.gain.at (i - begin);
                     const double low = zone->loop ? zone->loopStart : zone->start, high = zone->loop ? zone->loopEnd : zone->end;
                     o.samplePosition += o.increment * (1.0 + bends[i]) * o.period;
                     if (o.samplePosition >= high || o.samplePosition < zone->start) o.samplePosition = low + std::fmod (std::abs (o.samplePosition - low), high - low);
@@ -283,9 +318,15 @@ void FmMatrixEngine::run (int index, const OscillatorInputs& in, int begin, int 
 
 void FmMatrixEngine::process (const OscillatorInputs& in, float* left, float* right, float* syncOut, int n) noexcept
 {
-    // Chains from high to low can be calculated operator by operator, which is much faster.
-    if (! loops) { for (int k = kNumOperators; --k >= 0;) if (ops[k].used) run (k, in, 0, n); }
-    else for (int i = 0; i < n; i += kLate) for (int k = kNumOperators; --k >= 0;) if (ops[k].used) run (k, in, i, std::min (n, i + kLate));
+    // Operators outside loops are calculated one by one, which is much faster; those in a loop take turns in short runs.
+    for (int g = 0, first = 0; g < numGroups; first = groupEnd[g++])
+    {
+        if (groupEnd[g] - first == 1) { run<0> (order[first], in, 0, n); continue; }
+        for (int i = 0; i < n; i += kLate)
+            for (int k = first; k < groupEnd[g]; ++k)
+                if (n - i >= kLate) run<kLate> (order[k], in, i, kLate);
+                else run<0> (order[k], in, i, n - i);
+    }
 
     std::fill_n (left, n, 0.0f);
     std::fill_n (right, n, 0.0f);

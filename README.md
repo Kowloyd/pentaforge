@@ -1,4 +1,4 @@
-# Pentaforge 0.10.0 (faze 8, 9 i 10)
+# Pentaforge 0.10.1 (faze 8, 9 i 10)
 
 Softverski sintisajzer za ličnu upotrebu: C++17, JUCE 9.0.7, CMake. Radno ime.
 

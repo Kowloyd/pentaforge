@@ -158,8 +158,8 @@ void PresetsPage::report (const String& problem, const String& success)
 void PresetsPage::ask (const String& question, const String& button, std::function<void()> yes)
 {
     const Component::SafePointer<PresetsPage> safe (this);
-    AlertWindow::showOkCancelBox (MessageBoxIconType::QuestionIcon, "Pentaforge", question, button, "Cancel", this,
-                                  ModalCallbackFunction::create ([safe, yes = std::move (yes)] (int result) { if (safe != nullptr && result == 1) yes(); }));
+    AlertWindow::showAsync (MessageBoxOptions().withIconType (MessageBoxIconType::QuestionIcon).withTitle ("Pentaforge").withMessage (question).withButton (button, 1).withButton (MessageBoxButtonOptions ("Cancel", 0).withRole (MessageBoxButtonRole::cancel)).withAssociatedComponent (this),
+                            ModalCallbackFunction::create ([safe, yes = std::move (yes)] (int result) { if (safe != nullptr && result == 1) yes(); }));
 }
 
 void PresetsPage::importFile()

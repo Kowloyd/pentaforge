@@ -50,7 +50,7 @@ int main (int argc, char** argv)
         MessageManager::getInstance()->runDispatchLoopUntil (200);
         check (std::abs (cutoff->getValue() - 0.25f) < 0.01f, "host automation and project state (" + String (cutoff->getValue(), 3) + ")");
     }
-    std::unique_ptr<AudioProcessorEditor> e (p->createEditorIfNeeded());
+    std::unique_ptr<AudioProcessorEditor> e (p->createEditorAndMakeActive());
     check (e != nullptr, "opens its window");
     e.reset();
     p->releaseResources();

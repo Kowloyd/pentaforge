@@ -154,6 +154,7 @@ Najveći rizik je broj izvora: 16 glasova x 3 oscilatora = 48, a kod FM Matrix e
 - Pojedinačni odnosi, envelopi i veze operatora ne mogu se automatizovati niti modulisati, već samo parametri navedeni iznad.
 - Unison i drift ne djeluju na FM Matrix.
 - Tri oscilatora sa svih šest operatora u petlji, na 16 glasova, najteži su slučaj u cijelom instrumentu.
+- Samo operatori koji su zaista u petlji računaju se u kratkim nizovima; ostali idu cijeli blok odjednom (od verzije 0.10.1).
 
 ## Poznata ograničenja faze 5
 
