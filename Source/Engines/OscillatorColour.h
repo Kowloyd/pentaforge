@@ -26,17 +26,16 @@ class OscillatorColour
 public:
     static float drive (Shaper, float x, float amount) noexcept;
 
-    void prepare (double rate) noexcept { sampleRate = rate; }
     void noteOn (float startPhase) noexcept;
     void beginBlock (const OscillatorBlock&, float perSample) noexcept;
-    /** identical: both channels hold the same signal, so one can be copied. */
-    void process (float* left, float* right, int n, double subIncrement, bool identical, unsigned& random) noexcept;
+    /** identical: both channels hold the same signal, so one can be copied. feed is the audio of
+        another oscillator, or null. */
+    void process (float* left, float* right, int n, double subIncrement, bool identical, unsigned& random, const float* feed) noexcept;
 
 private:
-    double sampleRate = 44100.0, subPhase = 0.0;
+    double subPhase = 0.0;
     Shaper shaper = Shaper::off;
     Ramp sub, noise, shaping;
     float noiseScale = 1.0f;
-    float dcLeft = 0.0f, dcRight = 0.0f, dcAmount = 0.0f; // shaping an asymmetric wave creates an offset
 };
 }

@@ -125,7 +125,7 @@ void CyclicEngine::process (const OscillatorInputs& in, float* left, float* righ
 
     renderCycle (in, left, right, syncOut, n);
 
-    colour.process (left, right, n, subIncrement, unison == 1, rng);
+    colour.process (left, right, n, subIncrement, unison == 1, rng, in.audio);
 
     blockSize -= n;
     if (blockSize <= 0) endCycle();

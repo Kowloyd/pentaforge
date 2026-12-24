@@ -1,14 +1,40 @@
 name: Build
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      system:
+        description: Which system to build for
+        type: choice
+        options: [all, windows, macos, linux]
+        default: all
 jobs:
+  choose:
+    runs-on: ubuntu-latest
+    outputs:
+      list: ${{ steps.pick.outputs.list }}
+    steps:
+      - id: pick
+        env:
+          SYSTEM: ${{ inputs.system || 'all' }}
+        run: |
+          windows='{"os":"windows-latest","flags":""}'
+          macos='{"os":"macos-latest","flags":"-DCMAKE_OSX_ARCHITECTURES=\"arm64;x86_64\" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0"}'
+          linux='{"os":"ubuntu-latest","flags":""}'
+          case "$SYSTEM" in
+            windows) list="[$windows]" ;;
+            macos)   list="[$macos]" ;;
+            linux)   list="[$linux]" ;;
+            *)       list="[$windows,$macos,$linux]" ;;
+          esac
+          echo "list=$list" >> "$GITHUB_OUTPUT"
   build:
+    needs: choose
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: windows-latest, flags: "" }
-          - { os: macos-latest, flags: '-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0' }
-          - { os: ubuntu-latest, flags: "" }
+        include: ${{ fromJSON(needs.choose.outputs.list) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -23,6 +49,10 @@ jobs:
       - if: runner.os != 'Linux'
         run: ctest --test-dir build -C Release --output-on-failure
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: Pentaforge-${{ runner.os }}
-          path: build/Pentaforge_artefacts/Release
+          path: |
+            build/Pentaforge_artefacts/Release/VST3
+            build/Pentaforge_artefacts/Release/AU
+            build/Pentaforge_artefacts/Release/Standalone

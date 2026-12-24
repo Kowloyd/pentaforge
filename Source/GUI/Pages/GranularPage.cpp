@@ -301,6 +301,7 @@ GranularPage::GranularPage (State& s, int l, EditorContext& c)
             for (int n = 0; n < 128; ++n) if (typed.equalsIgnoreCase (noteName (n))) return static_cast<double> (n);
             return typed.getDoubleValue();
         };
+        x.slider.updateText();
         x.slider.onValueChange = [this, &slider = x.slider, apply = x.apply] { changeZone ([&] (SampleZone& z) { apply (z, slider.getValue()); }); };
     }
 

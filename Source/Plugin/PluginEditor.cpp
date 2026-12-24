@@ -4,6 +4,7 @@
 #include "../GUI/Pages/MainPage.h"
 #include "../GUI/Pages/ModulationPage.h"
 #include "../GUI/Pages/OscillatorPage.h"
+#include "../GUI/Pages/ResonatorPage.h"
 #include "../GUI/Pages/WavetablePage.h"
 #include "../GUI/Pages/SystemPage.h"
 
@@ -13,7 +14,7 @@ namespace colours = penta::colours;
 namespace { constexpr int kScales[] { 50, 60, 75, 90, 100, 110, 125, 150 }; }
 
 PentaforgeEditor::PentaforgeEditor (PentaforgeProcessor& p)
-    : AudioProcessorEditor (p), processor (p), context { p.wavetables, p.undo, p.toGui, p.samples, {}, {} }, bypassAttachment (p.state, penta::ids::global (penta::global::bypass), bypass),
+    : AudioProcessorEditor (p), processor (p), context { p.wavetables, p.undo, p.toGui, p.samples, {}, {}, {} }, bypassAttachment (p.state, penta::ids::global (penta::global::bypass), bypass),
       keyboard (p.screenKeys, p.toGui)
 {
     setLookAndFeel (&look);
@@ -22,7 +23,7 @@ PentaforgeEditor::PentaforgeEditor (PentaforgeProcessor& p)
 
     // Only pages that work are listed. A new page is one more line here.
     addLayerPage<penta::MainPage> ("MAIN", context);
-    addLayerPage<penta::OscillatorPage> ("OSCILLATORS", context);
+    addLayerPage<penta::OscillatorPage> ("OSC", context);
     addLayerPage<penta::WavetablePage> ("WAVETABLE", context);
     const int tableIndex = pages.size() - 1;
     context.editTable = [this, tableIndex] (int oscillator)
@@ -37,7 +38,14 @@ PentaforgeEditor::PentaforgeEditor (PentaforgeProcessor& p)
         static_cast<penta::BothLayers<penta::GranularPage>*> (pages[sampleIndex])->forLayer (layer).showOscillator (oscillator);
         showPage (sampleIndex);
     };
-    addLayerPage<penta::ModulationPage> ("MODULATION");
+    addLayerPage<penta::ResonatorPage> ("RESONATOR", context);
+    const int resonatorIndex = pages.size() - 1;
+    context.editResonator = [this, resonatorIndex] (int oscillator)
+    {
+        static_cast<penta::BothLayers<penta::ResonatorPage>*> (pages[resonatorIndex])->forLayer (layer).showOscillator (oscillator);
+        showPage (resonatorIndex);
+    };
+    addLayerPage<penta::ModulationPage> ("MOD");
     addPage ("LAYERS", new penta::LayersPage (p.state));
     addPage ("SYSTEM", new penta::SystemPage (p.state));
 

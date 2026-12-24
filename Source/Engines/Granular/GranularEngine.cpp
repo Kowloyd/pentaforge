@@ -200,9 +200,10 @@ void GranularEngine::renderGrains (const OscillatorInputs& in, float* left, floa
         {
             const float w = window (g.window, static_cast<float> (g.age) * perSample, g.shape);
             const double at = g.position + (in.phase != nullptr ? in.phase[i] * period : 0.0);
-            const float l = audio.read (g.level, 0, at);
+            float l, r;
+            audio.readBoth (g.level, at, l, r);
             left[i] += w * g.gainL * l;
-            right[i] += w * g.gainR * (audio.numChannels > 1 ? audio.read (g.level, 1, at) : l);
+            right[i] += w * g.gainR * r;
             const double move = in.frequency != nullptr ? 1.0 + in.frequency[i] : 1.0;
             g.position += ratioAt (i) * g.tune * move;
         }
@@ -274,7 +275,7 @@ void GranularEngine::process (const OscillatorInputs& in, float* left, float* ri
                 right[i] *= g;
             }
     }
-    colour.process (left, right, n, subIncrement, false, rng);
+    colour.process (left, right, n, subIncrement, false, rng, in.audio);
 
     blockLeft -= n;
     if (blockLeft <= 0 && fading) restart (nextMap, key);

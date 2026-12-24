@@ -17,6 +17,11 @@ struct OscillatorFrame
         float position = 0.0f, speed = 1.0f, seconds = 0.08f, density = 25.0f, positionRandom = 0.0f;
         float pitch = 0.0f, pitchRandom = 0.0f, scatter = 0.0f, spread = 0.0f, shape = 0.5f;
     } granular;
+    struct Resonator
+    {
+        float excitation = 0.7f, hardness = 0.6f, position = 0.3f, resonance = 1.0f, seconds = 3.0f, damping = 0.3f;
+        float material = 0.7f, inharmonicity = 0.0f, density = 0.4f, spread = 0.4f, feedback = 0.0f;
+    } resonator;
 };
 
 class WavetableBank;
@@ -44,6 +49,10 @@ struct OscillatorBlock
     GrainStereo grainStereo = GrainStereo::random;
     GrainSync grainSync = GrainSync::off;
     bool freeze = false, reverse = false;
+    // Resonator
+    ResonatorModel resonatorModel = ResonatorModel::string;
+    Exciter exciter = Exciter::strike;
+    int* modesLeft = nullptr;     // shared by the whole instrument
 };
 
 /** Audio-rate connections from other oscillators. Null means not connected. */
@@ -52,6 +61,7 @@ struct OscillatorInputs
     const float* phase = nullptr;     // added to the phase, in cycles
     const float* frequency = nullptr; // relative change of the increment
     const float* sync = nullptr;      // >= 0 where the driving oscillator restarts
+    const float* audio = nullptr;     // Feed: excites a resonator, or enters the shaper of any other engine
 };
 
 /** One sound source inside a voice. All methods except prepare() run on the audio thread:
@@ -66,13 +76,15 @@ public:
     virtual void beginBlock (const OscillatorBlock&) noexcept = 0;
     /** Grains sounding now, for the shared limit. */
     virtual int countGrains() const noexcept { return 0; }
+    /** The same for resonances. */
+    virtual int countModes() const noexcept { return 0; }
     /** Overwrites left and right. syncOut gets the time since a restart (0..1 sample), else -1. */
     virtual void process (const OscillatorInputs&, float* left, float* right, float* syncOut, int numSamples) noexcept = 0;
 };
 
 /** Only engines that exist are listed; later phases append, never reorder. */
-enum class EngineType { virtualAnalog, wavetable, granular };
-constexpr int kNumEngines = 3;
+enum class EngineType { virtualAnalog, wavetable, granular, resonator };
+constexpr int kNumEngines = 4;
 
 std::unique_ptr<OscillatorEngine> createEngine (EngineType);
 }

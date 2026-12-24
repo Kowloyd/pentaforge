@@ -6,7 +6,7 @@ using namespace juce;
 namespace { String title (int layer, const char* text) { return String (layer == 0 ? "LAYER A  /  " : "LAYER B  /  ") + text; } }
 
 RoutingPanel::Card::Card (State& s, int l, int o, EditorContext& c)
-    : display (s, c, l, o), engine (s, ids::osc (l, o, osc::engine), "Engine"), wave (s, ids::osc (l, o, osc::wave), "Wave"), output (s, ids::osc (l, o, osc::output), "Output"), table (c, l, o), sample (c, l, o),
+    : display (s, c, l, o), engine (s, ids::osc (l, o, osc::engine), "Engine"), wave (s, ids::osc (l, o, osc::wave), "Wave"), output (s, ids::osc (l, o, osc::output), "Output"), table (c, l, o), sample (c, l, o), resonator (s, ids::osc (l, o, osc::rsModel), "Resonator model"),
       level (s, ids::osc (l, o, osc::level), "LEVEL")
 {
 }
@@ -23,7 +23,7 @@ RoutingPanel::RoutingPanel (State& s, int l, EditorContext& context)
     for (int o = 0; o < kNumOscs; ++o)
     {
         auto* c = cards.add (new Card (s, l, o, context));
-        for (Component* x : std::initializer_list<Component*> { &c->display, &c->engine, &c->table, &c->sample, &c->wave, &c->output, &c->level }) addAndMakeVisible (x);
+        for (Component* x : std::initializer_list<Component*> { &c->display, &c->engine, &c->table, &c->sample, &c->resonator, &c->wave, &c->output, &c->level }) addAndMakeVisible (x);
     }
     for (int k = 0; k < kNumLinks; ++k) addAndMakeVisible (links.add (new Connection (s, l, k))->mode);
     for (Component* x : std::initializer_list<Component*> { &amount12, &amount23, &amount13 }) addAndMakeVisible (x);
@@ -36,6 +36,7 @@ void RoutingPanel::refresh()
         const auto engine = static_cast<EngineType> (currentChoice (state, c->engine.getComponentID()));
         c->table.setVisible (engine == EngineType::wavetable);
         c->sample.setVisible (engine == EngineType::granular);
+        c->resonator.setVisible (engine == EngineType::resonator);
         c->wave.setVisible (engine == EngineType::virtualAnalog);
     }
     Component* amounts[] { &amount12, &amount23, &amount13 };
@@ -66,6 +67,7 @@ void RoutingPanel::resized()
         c.wave.setBounds (a.removeFromTop (28));
         c.table.setBounds (c.wave.getBounds());
         c.sample.setBounds (c.wave.getBounds());
+        c.resonator.setBounds (c.wave.getBounds());
         a.removeFromTop (6);
         auto side = a.removeFromLeft (84);
         c.level.setBounds (a.expanded (4, 0));

@@ -44,6 +44,25 @@ struct SampleAudio
         return ((c3 * t + c2) * t + c1) * t + b;
     }
 
+    /** Both channels at once: the position only has to be worked out one time. */
+    void readBoth (int level, double position, float& left, float& right) const noexcept
+    {
+        const auto& l = levels[static_cast<size_t> (level)];
+        const float* a = l.channel[0].data();
+        const double p = position / static_cast<double> (1 << level);
+        if (! (p >= 1.0 && p < static_cast<double> (l.channel[0].size()) - 3.0)) { left = right = 0.0f; return; }
+        const auto i = static_cast<std::int32_t> (p); // samples are far shorter than two thousand million frames
+        const float t = static_cast<float> (p - i);
+        // The same four-point curve as in read(), written as one weight per point
+        const float w0 = 0.5f * t * ((2.0f - t) * t - 1.0f), w1 = 1.0f + 0.5f * t * t * (3.0f * t - 5.0f);
+        const float w2 = 0.5f * t * ((4.0f - 3.0f * t) * t + 1.0f), w3 = 0.5f * t * t * (t - 1.0f);
+        a += i;
+        left = w0 * a[-1] + w1 * a[0] + w2 * a[1] + w3 * a[2];
+        if (numChannels < 2) { right = left; return; }
+        const float* b = l.channel[1].data() + i;
+        right = w0 * b[-1] + w1 * b[0] + w2 * b[1] + w3 * b[2];
+    }
+
     /** The copy to use when moving this many original frames per output sample. */
     int levelFor (double framesPerSample) const noexcept
     {

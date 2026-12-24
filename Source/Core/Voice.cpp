@@ -15,7 +15,7 @@ bool Voice::Structure::operator== (const Structure& o) const noexcept
         && std::equal (linkMode, linkMode + kNumLinks, o.linkMode) && std::equal (shaper, shaper + kNumOscs, o.shaper)
         && std::equal (unison, unison + kNumOscs, o.unison) && std::equal (output, output + kNumOscs, o.output)
         && std::equal (engine, engine + kNumOscs, o.engine) && std::equal (warp, warp + kNumOscs, o.warp)
-        && std::equal (grainMode, grainMode + kNumOscs, o.grainMode);
+        && std::equal (grainMode, grainMode + kNumOscs, o.grainMode) && std::equal (resonator, resonator + kNumOscs, o.resonator);
 }
 
 Voice::Voice()
@@ -63,6 +63,14 @@ int Voice::getGrainLoad() const noexcept
     return n * active.oversampling;
 }
 
+int Voice::getModeLoad() const noexcept
+{
+    int n = 0;
+    if (amp.isActive())
+        for (int o = 0; o < kNumOscs; ++o) n += engines[o][active.engine[o]]->countModes();
+    return n * active.oversampling;
+}
+
 void Voice::noteOff() noexcept
 {
     held = sustained = false;
@@ -79,7 +87,7 @@ Voice::Structure Voice::wanted (const LayerValues& v) const noexcept
     for (int k = 0; k < kNumLinks; ++k)
     {
         s.linkMode[k] = asInt (v.linkMode[k]);
-        nonlinear = nonlinear || s.linkMode[k] != 0;
+        nonlinear = nonlinear || (s.linkMode[k] != 0 && static_cast<LinkMode> (s.linkMode[k]) != LinkMode::feed); // Feed only adds
     }
     for (int o = 0; o < kNumOscs; ++o)
     {
@@ -89,6 +97,7 @@ Voice::Structure Voice::wanted (const LayerValues& v) const noexcept
         s.engine[o] = asInt (v.osc[o][osc::engine]);
         if (static_cast<EngineType> (s.engine[o]) == EngineType::wavetable) s.warp[o] = asInt (v.osc[o][osc::warpMode]);
         if (static_cast<EngineType> (s.engine[o]) == EngineType::granular)  s.grainMode[o] = asInt (v.osc[o][osc::grMode]);
+        if (static_cast<EngineType> (s.engine[o]) == EngineType::resonator) s.resonator[o] = asInt (v.osc[o][osc::rsModel]);
         nonlinear = nonlinear || s.shaper[o] != 0 || s.warp[o] != 0;
     }
     // Only processes that create new partials need oversampling.
@@ -141,7 +150,11 @@ void Voice::begin (const VoiceBlock& b) noexcept
     modEnvelope.reset();
     modEnvelope.noteOn();
     if (releaseNow) { amp.noteOff(); modEnvelope.noteOff(); }
-    for (int o = 0; o < kNumOscs; ++o) startEngine (o, *layer.values);
+    for (int o = 0; o < kNumOscs; ++o)
+    {
+        startEngine (o, *layer.values);
+        offsetL[o] = offsetR[o] = 0.0f;
+    }
     frame = evaluate (layer.start, layer, b, false);
 }
 
@@ -203,7 +216,7 @@ void Voice::renderPart (const VoiceBlock& b, int offset, int n, float fade0, flo
         const auto before = active;
         adopt (requested, b.unisonBudget);
         for (int o = 0; o < kNumOscs; ++o)
-            if (active.engine[o] != before.engine[o] || active.grainMode[o] != before.grainMode[o]) startEngine (o, v);
+            if (active.engine[o] != before.engine[o] || active.grainMode[o] != before.grainMode[o] || active.resonator[o] != before.resonator[o]) startEngine (o, v);
     }
     const float dipDirection = requested == active ? dipStep : -dipStep;
 
@@ -284,6 +297,13 @@ void Voice::renderOscillators (const VoiceBlock& b, const LayerContext& layer, c
             g.positionRandom = item (f, o, fr::grPosRandom); g.pitch = item (f, o, fr::grPitch);
             g.pitchRandom = item (f, o, fr::grPitchRandom);  g.scatter = item (f, o, fr::grScatter);
             g.spread = item (f, o, fr::grSpread);            g.shape = item (f, o, fr::grShape);
+            auto& r = s.resonator;
+            r.excitation = item (f, o, fr::rsExcitation); r.hardness = item (f, o, fr::rsHardness);
+            r.position = item (f, o, fr::rsPosition);     r.resonance = item (f, o, fr::rsResonance);
+            r.seconds = std::exp2 (item (f, o, fr::rsDecay)); r.damping = item (f, o, fr::rsDamping);
+            r.material = item (f, o, fr::rsMaterial);     r.inharmonicity = item (f, o, fr::rsInharmonicity);
+            r.density = item (f, o, fr::rsDensity);       r.spread = item (f, o, fr::rsSpread);
+            r.feedback = item (f, o, fr::rsFeedback);
             return s;
         };
         const auto& p = v.osc[o];
@@ -304,12 +324,15 @@ void Voice::renderOscillators (const VoiceBlock& b, const LayerContext& layer, c
         block.grainSync = static_cast<GrainSync> (asInt (p[osc::grSync]));
         block.freeze = p[osc::grFreeze] > 0.5f;
         block.reverse = p[osc::grReverse] > 0.5f;
+        block.resonatorModel = static_cast<ResonatorModel> (active.resonator[o]);
+        block.exciter = static_cast<Exciter> (asInt (p[osc::rsExciter]));
+        block.modesLeft = b.modesLeft;
         engine (o).beginBlock (block);
     }
 
     // Links run in oscillator order. Only cross modulation has a loop, so only it is cut into
     // short pieces: its return path is kCrossDelay rendered samples late (about 0.02 ms).
-    float phaseIn[kMaxOver], frequencyIn[kMaxOver];
+    float phaseIn[kMaxOver], frequencyIn[kMaxOver], audioIn[kMaxOver];
     for (int pos = 0, stride = 0; pos < n; pos += stride)
     {
         stride = cross ? juce::jmin (kCrossDelay, n - pos) : n;
@@ -335,6 +358,7 @@ void Voice::renderOscillators (const VoiceBlock& b, const LayerContext& layer, c
                 if (mode == LinkMode::pm)    accumulate (in.phase, phaseIn, [&] (int i) { return amount (i) * driver (i); });
                 if (mode == LinkMode::cross) accumulate (in.phase, phaseIn, [&] (int i) { return 0.5f * amount (i) * driver (i); });
                 if (mode == LinkMode::fm)    accumulate (in.frequency, frequencyIn, [&] (int i) { return 6.0f * amount (i) * driver (i); });
+                if (mode == LinkMode::feed)  accumulate (in.audio, audioIn, [&] (int i) { return amount (i) * driver (i); });
                 if (mode == LinkMode::sync)  in.sync = syncs[s] + pos;
             }
 
@@ -377,6 +401,17 @@ void Voice::renderOscillators (const VoiceBlock& b, const LayerContext& layer, c
         const auto angle = [&] (const Frame& f) { return (item (f, o, fr::pan) + 1.0f) * juce::MathConstants<float>::pi * 0.25f; }; // equal power
         const float a0 = angle (from), a1 = angle (to);
         const float l0 = level0 * std::cos (a0), l1 = level1 * std::cos (a1), r0 = level0 * std::sin (a0), r1 = level1 * std::sin (a1);
+        if (active.shaper[o] != 0) // a 3 Hz high-pass here, after the links, which may rely on the shaped wave as it is
+        {
+            const auto amount = static_cast<float> (6.2831853 * 3.0 / (sampleRate * os));
+            for (int i = 0; i < n; ++i)
+            {
+                oscL[o][i] -= offsetL[o];
+                oscR[o][i] -= offsetR[o];
+                offsetL[o] += amount * oscL[o][i];
+                offsetR[o] += amount * oscR[o][i];
+            }
+        }
         auto* left = busL[active.output[o]];
         auto* right = busR[active.output[o]];
         for (int i = 0; i < n; ++i)

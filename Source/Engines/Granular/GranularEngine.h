@@ -10,7 +10,7 @@ class GranularEngine final : public OscillatorEngine
 {
 public:
     GranularEngine();
-    void prepare (double rate) override { sampleRate = rate; colour.prepare (rate); }
+    void prepare (double rate) override { sampleRate = rate; }
     void noteOn (float startPhase, unsigned seed) noexcept override;
     void beginBlock (const OscillatorBlock&) noexcept override;
     void process (const OscillatorInputs&, float*, float*, float*, int) noexcept override;

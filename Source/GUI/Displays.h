@@ -15,6 +15,7 @@ struct EditorContext
     SampleStore& samples;
     std::function<void (int oscillator)> editTable;   // opens the wavetable editor for the current layer
     std::function<void (int oscillator)> editSamples; // opens the granular page
+    std::function<void (int oscillator)> editResonator;
 };
 
 /** Draws the outline of a sample: the highest and lowest value under every pixel. */
@@ -51,6 +52,19 @@ private:
     SampleStore& samples;
     int index;
 };
+
+/** The modes of the Resonator engine: pitch from left to right, strength as height, and a
+    brighter colour for those that ring longer. */
+class ModesDisplay final : public ParameterDisplay
+{
+public:
+    using ParameterDisplay::ParameterDisplay;
+    void setOscillator (int o) { index = o; repaint(); }
+private:
+    void draw (juce::Graphics&, juce::Rectangle<float>, const LayerValues&) override;
+    int index = 0;
+};
+void drawModes (juce::Graphics&, juce::Rectangle<float>, const float* oscillatorValues, juce::Colour weak, juce::Colour strong, bool labels);
 
 /** The filter's gain curve, calculated from its real coefficients. */
 class FilterDisplay final : public ParameterDisplay

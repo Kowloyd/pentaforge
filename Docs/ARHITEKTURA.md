@@ -52,8 +52,8 @@ Najveći rizik je broj izvora: 16 glasova x 3 oscilatora = 48, a kod FM Matrix e
 | 1 | Osnova, parametri, GUI okvir, svirljiv glas | **Urađeno.** Uključeni su i osnovni filter i envelope |
 | 2 | Layer A/B, tri oscilatora, routing, cijeli Virtual Analog, osnova modulacije | **Urađeno.** Modulacija pomjerena iz faze 7 |
 | 3 | Wavetable i editor | **Urađeno.** Stranica se pravi uz engine |
-| 4 | Granular i uvoz sampleova | **Napisano, čeka kompajliranje.** |
-| 5 | Resonator | isto |
+| 4 | Granular i uvoz sampleova | **Urađeno.** |
+| 5 | Resonator | **Urađeno.** Dodata je i veza Feed |
 | 6 | FM Matrix | isto |
 | 7 | Svi modeli filtera, 6 envelopa i 6 LFO-a po sloju, cijela matrica | Proširuje osnovu iz faze 2 |
 | 8 | MPE, arpeggiator, sekvencer | |
@@ -81,9 +81,21 @@ Najveći rizik je broj izvora: 16 glasova x 3 oscilatora = 48, a kod FM Matrix e
 - Veze: FM mijenja brzinu čitanja, PM pomjera mjesto čitanja, a Sync pokreće zrno (ili sampler ispočetka) u svakom
   ciklusu oscilatora koji upravlja.
 
+## Resonator
+
+- `ModalModel` računa od čega se tijelo sastoji: visinu, jačinu i trajanje svakog moda. Nema stanja, pa ga koristi i prikaz.
+- `ResonatorEngine` drži do 48 modova. Svaki je par brojeva koji se okreće i smanjuje, pa je stabilan pri svakoj promjeni.
+- Zvono ima parove modova na razmaku od 0,17 %. Otud njihanje tona, kao kod pravog zvona.
+- Povratna sprega je ograničena: izlaz jednog oscilatora nikad ne prelazi dvostruki uobičajeni nivo.
+- Najviše 1536 modova za cijeli instrument (`kModeBudget`). Preko toga nove note dobijaju manje modova.
+- Mjesto udarca, Hardness i Excitation djeluju kad udarac nastane, a kod gudala i veze Feed stalno.
+
+## Poznata ograničenja faze 5
+
+- Oblik modova prema mjestu udarca je za membranu i zvono pojednostavljen, bez punog fizičkog proračuna.
+
 ## Poznata ograničenja faze 4
 
-- **Ništa iz ove faze još nije kompajlirano, izmjereno ni odslušano.**
 - Grain Sync prati tempo domaćina, ali se odbrojava od početka note, ne od takta u DAW-u.
 - Unison, drift i početna faza ne djeluju na Granular; umjesto njih služe Density, Spread i Scatter.
 - Zona se bira samo po visini tona, ne i po jačini udarca. Sample može trajati najviše tri minuta.

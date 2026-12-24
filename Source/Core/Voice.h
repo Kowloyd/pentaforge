@@ -40,6 +40,7 @@ struct VoiceBlock
     int numSamples;
     double tempo;
     int* grainsLeft;
+    int* modesLeft;
 };
 
 class Voice
@@ -66,6 +67,7 @@ public:
     juce::uint32 getOrder() const noexcept { return order; }
     int getUnisonLoad() const noexcept { return isActive() ? load : 0; }
     int getGrainLoad() const noexcept; // grains x oversampling
+    int getModeLoad() const noexcept;  // the same for resonances
 
     bool sustained = false; // key is up but the pedal holds the note
 
@@ -76,7 +78,7 @@ private:
     struct Structure
     {
         int filterMode = 0, oversampling = 1;
-        int linkMode[kNumLinks] {}, shaper[kNumOscs] {}, unison[kNumOscs] {}, output[kNumOscs] {}, engine[kNumOscs] {}, warp[kNumOscs] {}, grainMode[kNumOscs] {};
+        int linkMode[kNumLinks] {}, shaper[kNumOscs] {}, unison[kNumOscs] {}, output[kNumOscs] {}, engine[kNumOscs] {}, warp[kNumOscs] {}, grainMode[kNumOscs] {}, resonator[kNumOscs] {};
         bool operator== (const Structure&) const noexcept;
     };
 
@@ -106,6 +108,7 @@ private:
     float polyPressure = 0.0f, randomValue = 0.0f;
     static constexpr int kCrossDelay = 4;
     std::array<float, kCrossDelay> crossFeedback[kNumLinks] {};
+    float offsetL[kNumOscs] {}, offsetR[kNumOscs] {}; // DC that a waveshaper adds to an asymmetric wave
     int settling = 0;
     juce::uint32 order = 0;
     bool held = false;

@@ -7,7 +7,7 @@ using namespace juce;
 
 namespace
 {
-constexpr int kPhase1 = 1, kPhase2 = 2, kPhase3 = 3, kPhase4 = 4; // version hints: hosts sort by them, so each phase gets a higher one
+constexpr int kPhase1 = 1, kPhase2 = 2, kPhase3 = 3, kPhase4 = 4, kPhase5 = 5; // version hints: hosts sort by them, so each phase gets a higher one
 
 NormalisableRange<float> logRange (float lo, float hi)
 {
@@ -111,7 +111,7 @@ void addLayer (AudioProcessorValueTreeState::ParameterLayout& layout, int l)
             b.choice (id (osc::shaper), n ("Shaper"), { "Off", "Fold", "Saturate", "Clip" }, 0);
             b.real (id (osc::drive), n ("Drive"), unit, 0.3f, percent);
             b.choice (id (osc::output), n ("Output"), { "Filter", "Direct" }, 0);
-            b.choice (id (osc::engine), n ("Engine"), { "Virtual Analog", "Wavetable", "Granular" }, 0, kPhase3);
+            b.choice (id (osc::engine), n ("Engine"), { "Virtual Analog", "Wavetable", "Granular", "Resonator" }, 0, kPhase3);
             b.real (id (osc::position), n ("Position"), unit, 0.0f, percent, kPhase3);
             b.real (id (osc::spectrum), n ("Spectrum"), unit, 1.0f, percent, kPhase3);
             b.choice (id (osc::warpMode), n ("Warp"), { "Off", "Bend", "Formant" }, 0, kPhase3);
@@ -133,6 +133,19 @@ void addLayer (AudioProcessorValueTreeState::ParameterLayout& layout, int l)
             b.real (id (osc::grScatter), n ("Scatter"), unit, 0.3f, percent, kPhase4);
             b.real (id (osc::grSpread), n ("Grain Spread"), unit, 0.4f, percent, kPhase4);
             b.choice (id (osc::grStereo), n ("Grain Stereo"), { "Random", "Alternate" }, 0, kPhase4);
+            b.choice (id (osc::rsModel), n ("Resonator Model"), { "String", "Bar", "Plate", "Membrane", "Bell", "Modal" }, 0, kPhase5);
+            b.choice (id (osc::rsExciter), n ("Exciter"), { "Strike", "Pluck", "Mallet", "Noise", "Bow", "Input only" }, 0, kPhase5);
+            b.real (id (osc::rsExcitation), n ("Excitation"), unit, 0.7f, percent, kPhase5);
+            b.real (id (osc::rsHardness), n ("Hardness"), unit, 0.6f, percent, kPhase5);
+            b.real (id (osc::rsPosition), n ("Excitation Position"), unit, 0.3f, percent, kPhase5);
+            b.real (id (osc::rsResonance), n ("Resonance"), unit, 1.0f, percent, kPhase5);
+            b.real (id (osc::rsDecay), n ("Decay"), logRange (0.05f, 30.0f), 3.0f, seconds, kPhase5);
+            b.real (id (osc::rsDamping), n ("Damping"), unit, 0.3f, percent, kPhase5);
+            b.real (id (osc::rsMaterial), n ("Material"), unit, 0.7f, percent, kPhase5);
+            b.real (id (osc::rsInharmonicity), n ("Inharmonicity"), unit, 0.0f, percent, kPhase5);
+            b.real (id (osc::rsDensity), n ("Modal Density"), unit, 0.4f, percent, kPhase5);
+            b.real (id (osc::rsSpread), n ("Resonance Spread"), unit, 0.4f, percent, kPhase5);
+            b.real (id (osc::rsFeedback), n ("Resonator Feedback"), unit, 0.0f, percent, kPhase5);
         }));
 
     layout.add (makeGroup (prefix + "links", "Layer " + letter + " Routing", [&] (Builder b)
@@ -140,7 +153,7 @@ void addLayer (AudioProcessorValueTreeState::ParameterLayout& layout, int l)
         for (int k = 0; k < kNumLinks; ++k)
         {
             const auto n = letter + " Link " + String (kLinks[k].from + 1) + ">" + String (kLinks[k].to + 1);
-            b.choice (ids::link (l, k, false), n + " Mode", { "Off", "FM", "PM", "Ring", "Sync", "Cross" }, 0);
+            b.choice (ids::link (l, k, false), n + " Mode", { "Off", "FM", "PM", "Ring", "Sync", "Cross", "Feed" }, 0);
             b.real (ids::link (l, k, true), n + " Amount", unit, 0.3f, percent);
         }
     }));

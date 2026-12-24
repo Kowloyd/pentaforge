@@ -96,6 +96,12 @@ Frame SynthEngine::targetFor (int l) const noexcept
         set (fr::grPosRandom, p[osc::grPosRandom]);     set (fr::grPitch, p[osc::grPitch]);
         set (fr::grPitchRandom, p[osc::grPitchRandom]); set (fr::grScatter, p[osc::grScatter]);
         set (fr::grSpread, p[osc::grSpread]);           set (fr::grShape, p[osc::grShape]);
+        set (fr::rsExcitation, p[osc::rsExcitation]);   set (fr::rsHardness, p[osc::rsHardness]);
+        set (fr::rsPosition, p[osc::rsPosition]);       set (fr::rsResonance, p[osc::rsResonance]);
+        set (fr::rsDecay, std::log2 (p[osc::rsDecay])); set (fr::rsDamping, p[osc::rsDamping]);
+        set (fr::rsMaterial, p[osc::rsMaterial]);       set (fr::rsInharmonicity, p[osc::rsInharmonicity]);
+        set (fr::rsDensity, p[osc::rsDensity]);         set (fr::rsSpread, p[osc::rsSpread]);
+        set (fr::rsFeedback, p[osc::rsFeedback]);
     }
     for (int k = 0; k < kNumLinks; ++k) f[(size_t) (fr::link + k)] = v.linkAmount[k];
     f[fr::cutoff] = std::log2 (v.filter[flt::cutoff]);

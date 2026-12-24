@@ -35,7 +35,6 @@ float OscillatorColour::drive (Shaper s, float x, float amount) noexcept
 void OscillatorColour::noteOn (float startPhase) noexcept
 {
     subPhase = 0.5 * startPhase;
-    dcLeft = dcRight = 0.0f;
 }
 
 void OscillatorColour::beginBlock (const OscillatorBlock& b, float perSample) noexcept
@@ -45,11 +44,16 @@ void OscillatorColour::beginBlock (const OscillatorBlock& b, float perSample) no
     noise.set (b.start.noise, b.end.noise, perSample);
     shaping.set (b.start.drive, b.end.drive, perSample);
     noiseScale = 0.6f * std::sqrt (static_cast<float> (b.oversampling)); // same loudness after decimation
-    dcAmount = static_cast<float> (6.2831853 * 3.0 / (sampleRate * b.oversampling)); // 3 Hz high-pass
 }
 
-void OscillatorColour::process (float* left, float* right, int n, double subIncrement, bool identical, unsigned& random) noexcept
+void OscillatorColour::process (float* left, float* right, int n, double subIncrement, bool identical, unsigned& random, const float* feed) noexcept
 {
+    if (feed != nullptr)
+        for (int i = 0; i < n; ++i)
+        {
+            left[i] += feed[i];
+            right[i] += feed[i];
+        }
     if (! sub.silent())
         for (int i = 0; i < n; ++i)
         {
@@ -71,12 +75,8 @@ void OscillatorColour::process (float* left, float* right, int n, double subIncr
     for (int i = 0; i < n; ++i)
     {
         const float amount = shaping.next();
-        const float l = drive (shaper, left[i], amount);
-        const float r = identical ? l : drive (shaper, right[i], amount);
-        left[i] = l - dcLeft;
-        right[i] = r - dcRight;
-        dcLeft += dcAmount * left[i];
-        dcRight += dcAmount * right[i];
+        left[i] = drive (shaper, left[i], amount);
+        right[i] = identical ? left[i] : drive (shaper, right[i], amount);
     }
 }
 }

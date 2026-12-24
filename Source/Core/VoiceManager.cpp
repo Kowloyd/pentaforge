@@ -98,13 +98,13 @@ void VoiceManager::render (const LayerContext* layers, float tuning, float bendR
         glide (c.pressureStart, c.pressureEnd, c.pressure);
     }
 
-    int load = 0, grainsLeft = kGrainBudget;
-    for (auto& v : voices) { load += v.getUnisonLoad(); grainsLeft -= v.getGrainLoad(); }
+    int load = 0, grainsLeft = kGrainBudget, modesLeft = kModeBudget;
+    for (auto& v : voices) { load += v.getUnisonLoad(); grainsLeft -= v.getGrainLoad(); modesLeft -= v.getModeLoad(); }
     for (auto& v : voices)
         if (v.isActive())
         {
             const int own = v.getUnisonLoad();
-            v.render ({ layers, channels.data(), tuning, bendRange, juce::jmax (0, kUnisonBudget - (load - own)), left, right, n, tempo, &grainsLeft });
+            v.render ({ layers, channels.data(), tuning, bendRange, juce::jmax (0, kUnisonBudget - (load - own)), left, right, n, tempo, &grainsLeft, &modesLeft });
             load += v.getUnisonLoad() - own;
         }
 }

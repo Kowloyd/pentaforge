@@ -16,7 +16,7 @@ inline std::uint64_t widenPhase (std::uint32_t p) noexcept { return static_cast<
 class CyclicEngine : public OscillatorEngine
 {
 public:
-    void prepare (double rate) override { sampleRate = rate; colour.prepare (rate); }
+    void prepare (double rate) override { sampleRate = rate; }
     void noteOn (float startPhase, unsigned seed) noexcept final;
     void beginBlock (const OscillatorBlock&) noexcept final;
     void process (const OscillatorInputs&, float*, float*, float*, int) noexcept final;

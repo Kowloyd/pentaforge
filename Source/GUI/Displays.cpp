@@ -1,6 +1,7 @@
 #include "Displays.h"
 #include "../Core/Constants.h"
 #include "../Engines/VirtualAnalog/VirtualAnalogEngine.h"
+#include "../Engines/Resonator/ModalModel.h"
 #include "../Engines/Wavetable/WavetableEngine.h"
 #include "../Envelopes/Envelope.h"
 #include "../Filters/StateVariableFilter.h"
@@ -68,6 +69,41 @@ void drawSampleOutline (Graphics& g, Rectangle<float> r, const SampleAudio& audi
     }
 }
 
+void drawModes (Graphics& g, Rectangle<float> r, const float* p, Colour weak, Colour strong, bool labels)
+{
+    ModalModel m;
+    m.calculate ({ static_cast<ResonatorModel> (roundToInt (p[osc::rsModel])), p[osc::rsPosition], p[osc::rsDecay], p[osc::rsDamping],
+                   p[osc::rsMaterial], p[osc::rsInharmonicity], p[osc::rsDensity] }, 1.0e6f);
+    if (labels) r.removeFromBottom (18.0f);
+    const auto xFor = [r] (float ratio) { return r.getX() + r.getWidth() * jlimit (0.0f, 1.0f, std::log2 (ratio * 2.0f) / 7.3f); }; // an octave below to six above
+    if (labels)
+    {
+        g.setFont (font (14.0f));
+        for (int octave = 0; octave <= 6; ++octave)
+        {
+            const float x = xFor (static_cast<float> (1 << octave));
+            g.setColour (colours::track);
+            g.drawVerticalLine (roundToInt (x), r.getY(), r.getBottom());
+            g.setColour (colours::dim);
+            g.drawText (octave == 0 ? String ("note") : "+" + String (octave) + " oct", Rectangle<float> (x - 30.0f, r.getBottom() + 2.0f, 60.0f, 16.0f), Justification::centred);
+        }
+    }
+    for (int k = 0; k < m.count; ++k)
+    {
+        const auto i = static_cast<size_t> (k);
+        const float height = jlimit (0.0f, 1.0f, 1.0f + Decibels::gainToDecibels (std::abs (m.weight[i]), -60.0f) / 48.0f);
+        const float ring = jlimit (0.0f, 1.0f, 1.0f + std::log10 (m.seconds[i] / jmax (0.01f, p[osc::rsDecay])) / 1.5f);
+        const float x = xFor (m.ratio[i]), top = r.getBottom() - height * r.getHeight();
+        g.setColour (weak.interpolatedWith (strong, ring).withMultipliedAlpha (0.35f + 0.65f * ring));
+        g.fillRect (x - 1.5f, top, 3.0f, r.getBottom() - top);
+    }
+}
+
+void ModesDisplay::draw (Graphics& g, Rectangle<float> r, const LayerValues& v)
+{
+    drawModes (g, r, v.osc[index], findColour (accentId, true), findColour (accentBrightId, true), true);
+}
+
 ParameterDisplay::ParameterDisplay (State& s, int l) : layer (l), parameters (s)
 {
     setInterceptsMouseClicks (false, false);
@@ -101,6 +137,11 @@ void WaveformDisplay::draw (Graphics& g, Rectangle<float> r, const LayerValues& 
     const auto& p = v.osc[index];
     const auto wave = static_cast<Wave> (roundToInt (p[osc::wave]));
     const auto shaper = static_cast<Shaper> (roundToInt (p[osc::shaper]));
+    if (roundToInt (p[osc::engine]) == static_cast<int> (EngineType::resonator))
+    {
+        drawModes (g, r, p, findColour (accentId, true), findColour (accentBrightId, true), false);
+        return;
+    }
     if (roundToInt (p[osc::engine]) == static_cast<int> (EngineType::granular))
     {
         const auto map = samples.get (layer, index);

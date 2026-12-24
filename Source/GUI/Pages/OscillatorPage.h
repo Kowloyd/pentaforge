@@ -25,9 +25,10 @@ private:
         TableChoice table;
         SampleButton sample;
         juce::TextButton edit { "EDIT" };
-        Choice warp, frames, grainMode, grainSync;
+        Choice warp, frames, grainMode, grainSync, model, exciter;
+        juce::TextButton openResonator { "ALL RESONATOR SETTINGS" };
         juce::OwnedArray<Knob> knobs;
-        juce::Label shaperTitle, outputTitle, warpTitle, framesTitle, grainModeTitle, grainSyncTitle;
+        juce::Label shaperTitle, outputTitle, warpTitle, framesTitle, grainModeTitle, grainSyncTitle, modelTitle, exciterTitle;
         EngineType shown = EngineType::virtualAnalog;
     };
     void refresh() override;

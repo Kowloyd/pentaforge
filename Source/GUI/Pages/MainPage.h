@@ -22,6 +22,7 @@ private:
         Choice engine, wave, output;
         TableChoice table;
         SampleButton sample;
+        Choice resonator;
         Knob level;
         juce::Rectangle<int> area;
     };
