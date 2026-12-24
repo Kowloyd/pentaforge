@@ -7,65 +7,116 @@ namespace
 {
 struct Item { int parameter; const char* caption; };
 constexpr Item kKnobs[] { { osc::octave, "OCTAVE" }, { osc::semi, "SEMITONE" }, { osc::fine, "FINE" }, { osc::phase, "PHASE" },
-                          { osc::width, "WIDTH" }, { osc::sub, "SUB" }, { osc::noise, "NOISE" }, { osc::drift, "DRIFT" },
-                          { osc::unison, "UNISON" }, { osc::detune, "DETUNE" }, { osc::spread, "SPREAD" }, { osc::drive, "DRIVE" },
-                          { osc::level, "LEVEL" }, { osc::pan, "PAN" } };
-constexpr int kDetails = 12; // the last two sit beside the output switch
+                          { osc::sub, "SUB" }, { osc::noise, "NOISE" }, { osc::drift, "DRIFT" }, { osc::drive, "DRIVE" },
+                          { osc::unison, "UNISON" }, { osc::detune, "DETUNE" }, { osc::spread, "SPREAD" },
+                          { osc::level, "LEVEL" }, { osc::pan, "PAN" },
+                          { osc::width, "WIDTH" }, { osc::position, "POSITION" }, { osc::spectrum, "SPECTRUM" }, { osc::warpAmount, "WARP" } };
 }
 
-OscillatorPage::Strip::Strip (State& s, int l, int o)
+OscillatorPage::Strip::Strip (State& s, int l, int o, EditorContext& c)
     : Panel (String (l == 0 ? "LAYER A" : "LAYER B") + "  /  OSCILLATOR " + String (o + 1)),
-      display (s, l, o), wave (s, ids::osc (l, o, osc::wave)), shaper (s, ids::osc (l, o, osc::shaper)), output (s, ids::osc (l, o, osc::output))
+      display (s, c.tables, l, o), engine (s, ids::osc (l, o, osc::engine)), wave (s, ids::osc (l, o, osc::wave)),
+      shaper (s, ids::osc (l, o, osc::shaper)), output (s, ids::osc (l, o, osc::output)), table (c, l, o),
+      warp (s, ids::osc (l, o, osc::warpMode), "Warp"), frames (s, ids::osc (l, o, osc::frameSteps), "Frames")
 {
     for (const auto& k : kKnobs) addAndMakeVisible (knobs.add (new Knob (s, ids::osc (l, o, k.parameter), k.caption)));
-    for (Component* c : std::initializer_list<Component*> { &display, &wave, &shaper, &output, &shaperTitle, &outputTitle }) addAndMakeVisible (c);
+    for (Component* x : std::initializer_list<Component*> { &display, &engine, &wave, &shaper, &output, &table, &edit, &warp, &frames, &shaperTitle, &outputTitle, &warpTitle, &framesTitle })
+        addAndMakeVisible (x);
+    edit.setTooltip ("Open this oscillator's table in the editor");
+    edit.onClick = [&c, o] { if (c.editTable) c.editTable (o); };
     shaperTitle.setText ("SHAPER", dontSendNotification);
     outputTitle.setText ("OUTPUT", dontSendNotification);
-    for (auto* t : { &shaperTitle, &outputTitle })
+    warpTitle.setText ("WARP TYPE", dontSendNotification);
+    framesTitle.setText ("FRAMES", dontSendNotification);
+    for (auto* t : { &shaperTitle, &outputTitle, &warpTitle, &framesTitle })
     {
-        t->setFont (font (16.0f, true));
+        t->setFont (font (15.0f, true));
         t->setColour (Label::textColourId, colours::dim);
         t->setBorderSize ({ 0, 0, 0, 0 });
     }
 }
 
+Knob& OscillatorPage::Strip::knob (int parameter)
+{
+    for (int i = 0; i < knobs.size(); ++i)
+        if (kKnobs[i].parameter == parameter) return *knobs[i];
+    jassertfalse;
+    return *knobs[0];
+}
+
 void OscillatorPage::Strip::resized()
 {
-    auto r = content();
-    display.setBounds (r.removeFromTop (92));
-    r.removeFromTop (8);
-    wave.setBounds (r.removeFromTop (34));
-    r.removeFromTop (8);
-    constexpr int row = 118;
-    for (int i = 0; i < kDetails; i += 4)
-        layoutRow (r.removeFromTop (row), { knobs[i], knobs[i + 1], knobs[i + 2], knobs[i + 3] });
-    r.removeFromTop (4);
-    shaperTitle.setBounds (r.removeFromTop (20));
-    shaper.setBounds (r.removeFromTop (34));
-    r.removeFromTop (8);
-    const int cell = r.getWidth() / 4;
-    knobs[kDetails]->setBounds (r.getX() + 2 * cell, r.getY(), cell, jmin (row, r.getHeight()));
-    knobs[kDetails + 1]->setBounds (r.getX() + 3 * cell, r.getY(), cell, jmin (row, r.getHeight()));
-    auto left = r.withWidth (2 * cell - 12);
-    outputTitle.setBounds (left.removeFromTop (20));
-    output.setBounds (left.removeFromTop (34));
+    constexpr int row = 100, gap = 6;
+    auto r = content().withTrimmedTop (-4);
+    engine.setBounds (r.removeFromTop (30));
+    r.removeFromTop (gap);
+
+    auto bottom = r.removeFromBottom (row);
+    const int cell = bottom.getWidth() / 4;
+    knob (osc::pan).setBounds (bottom.removeFromRight (cell));
+    knob (osc::level).setBounds (bottom.removeFromRight (cell));
+    bottom.removeFromRight (12);
+    outputTitle.setBounds (bottom.removeFromTop (22));
+    output.setBounds (bottom.removeFromTop (32));
+    r.removeFromBottom (gap);
+    auto shaping = r.removeFromBottom (32);
+    shaperTitle.setBounds (shaping.removeFromLeft (70));
+    shaper.setBounds (shaping);
+    r.removeFromBottom (gap);
+
+    const auto unisonRow = r.removeFromBottom (row), soundRow = r.removeFromBottom (row), pitchRow = r.removeFromBottom (row);
+    layoutRow (pitchRow, { &knob (osc::octave), &knob (osc::semi), &knob (osc::fine), &knob (osc::phase) });
+    layoutRow (soundRow, { &knob (osc::sub), &knob (osc::noise), &knob (osc::drift), &knob (osc::drive) });
+    layoutRow (unisonRow, { &knob (osc::unison), &knob (osc::detune), &knob (osc::spread) });
+    r.removeFromBottom (gap);
+
+    // The rest belongs to the chosen engine.
+    if (usesTable)
+    {
+        auto own = r.removeFromBottom (row);
+        auto choices = own.removeFromRight (cell + 10).withTrimmedLeft (10);
+        layoutRow (own, { &knob (osc::position), &knob (osc::spectrum), &knob (osc::warpAmount) });
+        warpTitle.setBounds (choices.removeFromTop (20));
+        warp.setBounds (choices.removeFromTop (27));
+        framesTitle.setBounds (choices.removeFromTop (22));
+        frames.setBounds (choices.removeFromTop (27));
+        r.removeFromBottom (gap);
+        auto names = r.removeFromBottom (30);
+        edit.setBounds (names.removeFromRight (80));
+        names.removeFromRight (gap);
+        table.setBounds (names);
+    }
+    else
+    {
+        auto own = r.removeFromBottom (row);
+        knob (osc::width).setBounds (own.removeFromRight (cell));
+        own.removeFromRight (gap);
+        wave.setBounds (own.withSizeKeepingCentre (own.getWidth(), 34));
+    }
+    r.removeFromBottom (gap);
+    display.setBounds (r);
 }
 
 void OscillatorPage::Strip::refresh (State& s, int l, int o)
 {
     const auto now = [&] (int p) { return currentChoice (s, ids::osc (l, o, p)); };
-    for (int i = 0; i < knobs.size(); ++i)
-    {
-        const int p = kKnobs[i].parameter;
-        if (p == osc::width) knobs[i]->setEnabled (now (osc::wave) == static_cast<int> (Wave::pulse));
-        if (p == osc::detune || p == osc::spread) knobs[i]->setEnabled (now (osc::unison) > 1);
-        if (p == osc::drive) knobs[i]->setEnabled (now (osc::shaper) != 0);
-    }
+    const bool wavetable = now (osc::engine) == static_cast<int> (EngineType::wavetable);
+    for (Component* c : std::initializer_list<Component*> { &knob (osc::position), &knob (osc::spectrum), &knob (osc::warpAmount), &table, &edit, &warp, &frames, &warpTitle, &framesTitle })
+        c->setVisible (wavetable);
+    wave.setVisible (! wavetable);
+    knob (osc::width).setVisible (! wavetable);
+    if (wavetable != usesTable) { usesTable = wavetable; resized(); }
+
+    knob (osc::width).setEnabled (now (osc::wave) == static_cast<int> (Wave::pulse));
+    knob (osc::warpAmount).setEnabled (now (osc::warpMode) != 0);
+    knob (osc::detune).setEnabled (now (osc::unison) > 1);
+    knob (osc::spread).setEnabled (now (osc::unison) > 1);
+    knob (osc::drive).setEnabled (now (osc::shaper) != 0);
 }
 
-OscillatorPage::OscillatorPage (State& s, int l) : LayerView (s, l)
+OscillatorPage::OscillatorPage (State& s, int l, EditorContext& c) : LayerView (s, l)
 {
-    for (int o = 0; o < kNumOscs; ++o) addAndMakeVisible (strips.add (new Strip (s, l, o)));
+    for (int o = 0; o < kNumOscs; ++o) addAndMakeVisible (strips.add (new Strip (s, l, o, c)));
     refresh();
 }
 

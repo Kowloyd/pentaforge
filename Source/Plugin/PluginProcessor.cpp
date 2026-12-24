@@ -38,6 +38,7 @@ void PentaforgeProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& 
     const ScopedNoDenormals noDenormals;
     parameters.read (synth.values());
     synth.valuesChanged();
+    synth.setTables (wavetables.acquire());
     const int total = buffer.getNumSamples();
 
     penta::NoteQueue::Event key;
@@ -80,6 +81,7 @@ void PentaforgeProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& 
         toGui.pushAudio (left, mono ? left : right, total);
         for (int ch = 2; ch < buffer.getNumChannels(); ++ch) buffer.clear (ch, 0, total);
     }
+    wavetables.release();
     midi.clear();
 
     toGui.activeVoices.store (synth.voices.countActive(), std::memory_order_relaxed);
@@ -100,6 +102,8 @@ void PentaforgeProcessor::getStateInformation (MemoryBlock& dest)
     auto tree = state.copyState();
     tree.setProperty ("stateVersion", kStateVersion, nullptr);
     tree.setProperty ("editorScale", editorScale.load(), nullptr);
+    tree.removeChild (tree.getChildWithName (penta::WavetableStore::kTreeType), nullptr);
+    tree.appendChild (wavetables.save(), nullptr);
     if (const auto xml = tree.createXml()) copyXmlToBinary (*xml, dest);
 }
 
@@ -110,9 +114,20 @@ void PentaforgeProcessor::setStateInformation (const void* data, int size)
 
     auto tree = ValueTree::fromXml (*xml);
     editorScale = static_cast<float> (tree.getProperty ("editorScale", 0.0f));
-    // Upgrades from older stateVersion values belong here once the format changes.
+    {
+        const auto problems = wavetables.load (tree.getChildWithName (penta::WavetableStore::kTreeType)); // projects before version 2 have none
+        const ScopedLock s (problemLock);
+        loadProblems = problems;
+    }
+    tree.removeChild (tree.getChildWithName (penta::WavetableStore::kTreeType), nullptr); // held by the store, not by the parameters
     state.replaceState (tree);
     undo.clear();
+}
+
+StringArray PentaforgeProcessor::takeLoadProblems()
+{
+    const ScopedLock s (problemLock);
+    return std::exchange (loadProblems, {});
 }
 
 AudioProcessorEditor* PentaforgeProcessor::createEditor() { return new PentaforgeEditor (*this); }

@@ -1,9 +1,10 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include "../Engines/Wavetable/WavetableStore.h"
 
 namespace penta
 {
-/** Undo for edits made in the interface: one step per gesture. Host automation sends no
+/** Undo for edits made in the interface, to parameters and to wavetables: one step per gesture. Host automation sends no
     gestures from us, so playing back a song never fills or disturbs the history. */
 class ParameterUndo final : private juce::AudioProcessorParameter::Listener
 {
@@ -24,7 +25,26 @@ public:
     bool canRedo() const { return history.canRedo(); }
     void clear()         { history.clearUndoHistory(); }
 
+    /** Puts a new wavetable in place and remembers the old one. For a drag, set tables live and
+        call this once at the end with the table from before the drag. */
+    void changeTable (WavetableStore& store, int layer, int oscillator, WavetablePtr oldTable, WavetablePtr newTable)
+    {
+        if (oldTable == newTable || newTable == nullptr) return;
+        history.beginNewTransaction ("Wavetable");
+        history.perform (new TableChange (store, layer, oscillator, std::move (oldTable), std::move (newTable)));
+    }
+
 private:
+    struct TableChange final : juce::UndoableAction
+    {
+        TableChange (WavetableStore& s, int l, int o, WavetablePtr a, WavetablePtr b) : store (s), layer (l), oscillator (o), from (std::move (a)), to (std::move (b)) {}
+        bool perform() override { store.set (layer, oscillator, to); return true; }
+        bool undo() override    { store.set (layer, oscillator, from); return true; }
+        WavetableStore& store;
+        int layer, oscillator;
+        WavetablePtr from, to;
+    };
+
     struct Change final : juce::UndoableAction
     {
         Change (juce::AudioProcessorParameter& q, float a, float b) : target (q), from (a), to (b) {}

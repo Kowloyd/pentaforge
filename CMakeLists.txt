@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(Pentaforge VERSION 0.2.0 LANGUAGES C CXX)
+project(Pentaforge VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -38,6 +38,13 @@ target_sources(PentaforgeShared INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/VoiceManager.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Core/SynthEngine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/EngineFactory.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/CyclicEngine.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/Wavetable/FactoryTables.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/Wavetable/WavetableBank.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/Wavetable/WavetableEngine.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/Wavetable/WavetableStore.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/WavetableEditor/Formula.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/WavetableEditor/WavetableTools.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/VirtualAnalog/BandlimitedTables.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/VirtualAnalog/VirtualAnalogEngine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Modulation/ModMatrix.cpp
@@ -47,10 +54,12 @@ target_sources(PentaforgeShared INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Controls.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Displays.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/KeyboardView.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/TableChoice.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/MainPage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/OscillatorPage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/ModulationPage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/LayersPage.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/WavetablePage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/SystemPage.cpp)
 target_include_directories(PentaforgeShared INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
 target_compile_definitions(PentaforgeShared INTERFACE
@@ -96,7 +105,7 @@ juce_add_plugin(Pentaforge
     COPY_PLUGIN_AFTER_BUILD ${PENTAFORGE_INSTALL_PLUGIN})
 
 target_link_libraries(Pentaforge
-    PRIVATE PentaforgeShared juce::juce_audio_utils juce::juce_dsp
+    PRIVATE PentaforgeShared juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp
     PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_lto_flags juce::juce_recommended_warning_flags)
 
 if(PENTAFORGE_BUILD_TESTS)
@@ -106,7 +115,7 @@ if(PENTAFORGE_BUILD_TESTS)
     target_sources(PentaforgeTests PRIVATE Tests/TestMain.cpp Tests/AllocationGuard.cpp)
     target_compile_definitions(PentaforgeTests PRIVATE PENTAFORGE_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/Tests/Data")
     target_compile_definitions(PentaforgeTests PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1)
-    target_link_libraries(PentaforgeTests PRIVATE PentaforgeShared juce::juce_audio_utils juce::juce_dsp
+    target_link_libraries(PentaforgeTests PRIVATE PentaforgeShared juce::juce_audio_utils juce::juce_audio_formats juce::juce_dsp
         juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
     add_test(NAME PentaforgeTests COMMAND PentaforgeTests)
 

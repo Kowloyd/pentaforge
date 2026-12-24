@@ -1,5 +1,6 @@
 #pragma once
 #include "PluginProcessor.h"
+#include "../GUI/Displays.h"
 #include "../GUI/KeyboardView.h"
 #include "../GUI/PentaLookAndFeel.h"
 
@@ -27,6 +28,7 @@ private:
     void timerCallback() override;
 
     PentaforgeProcessor& processor;
+    penta::EditorContext context;
     penta::PentaLookAndFeel look;
     juce::TooltipWindow tooltips { this };
     Canvas canvas;

@@ -15,6 +15,8 @@ struct LayerContext
     const LayerValues* values = nullptr;
     Frame start {}, end {};
     double lfoStart = 0.0, lfoEnd = 0.0; // free-running LFO, in cycles
+    const WavetableBank* const* tables = nullptr;         // one per oscillator
+    const WavetableBank* const* previousTables = nullptr; // set in the block where a table was replaced
 };
 
 struct ChannelState
@@ -69,7 +71,7 @@ private:
     struct Structure
     {
         int filterMode = 0, oversampling = 1;
-        int linkMode[kNumLinks] {}, shaper[kNumOscs] {}, unison[kNumOscs] {}, output[kNumOscs] {};
+        int linkMode[kNumLinks] {}, shaper[kNumOscs] {}, unison[kNumOscs] {}, output[kNumOscs] {}, engine[kNumOscs] {}, warp[kNumOscs] {};
         bool operator== (const Structure&) const noexcept;
     };
 
@@ -78,9 +80,12 @@ private:
     Structure wanted (const LayerValues&) const noexcept;
     Frame evaluate (const Frame& layerFrame, const LayerContext&, const VoiceBlock&, bool atEnd) noexcept;
     void renderPart (const VoiceBlock&, int offset, int count, float fade0, float fade1) noexcept;
-    void renderOscillators (const VoiceBlock&, const LayerValues&, const Frame& a, const Frame& b, int count) noexcept;
+    void renderOscillators (const VoiceBlock&, const LayerContext&, const Frame& a, const Frame& b, int count) noexcept;
 
-    std::array<std::unique_ptr<OscillatorEngine>, kNumOscs> engines;
+    /** Every engine exists in every slot from the start, so switching never allocates. */
+    std::unique_ptr<OscillatorEngine> engines[kNumOscs][kNumEngines];
+    OscillatorEngine& engine (int o) noexcept { return *engines[o][active.engine[o]]; }
+    void startEngine (int o, const LayerValues&) noexcept;
     StateVariableFilter filterLeft, filterRight;
     Decimator busDecimators[4];
     Envelope amp, modEnvelope;

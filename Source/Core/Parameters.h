@@ -9,9 +9,11 @@ namespace penta
 namespace osc
 {
 enum { wave, octave, semi, fine, phase, width, level, pan,
-       sub, noise, unison, detune, spread, drift, shaper, drive, output, count };
+       sub, noise, unison, detune, spread, drift, shaper, drive, output,
+       engine, position, spectrum, warpMode, warpAmount, frameSteps, count };
 constexpr const char* names[count] { "wave", "octave", "semi", "fine", "phase", "va_width", "level", "pan",
-       "va_sub", "va_noise", "unison", "detune", "spread", "va_drift", "va_shaper", "va_drive", "output" };
+       "va_sub", "va_noise", "unison", "detune", "spread", "va_drift", "va_shaper", "va_drive", "output",
+       "engine", "wt_position", "wt_spectrum", "wt_warp", "wt_warp_amount", "wt_frames" };
 }
 namespace flt { enum { mode, cutoff, resonance, keyTrack, count };
 constexpr const char* names[count] { "mode", "cutoff", "resonance", "keytrack" }; }

@@ -1,6 +1,7 @@
 #include "Displays.h"
 #include "../Core/Constants.h"
 #include "../Engines/VirtualAnalog/VirtualAnalogEngine.h"
+#include "../Engines/Wavetable/WavetableEngine.h"
 #include "../Envelopes/Envelope.h"
 #include "../Filters/StateVariableFilter.h"
 #include "../Modulation/Lfo.h"
@@ -45,7 +46,7 @@ template <typename Fn> void drawCurve (Graphics& g, const Component& owner, Rect
 }
 }
 
-ParameterDisplay::ParameterDisplay (State& s, int l) : parameters (s), layer (l)
+ParameterDisplay::ParameterDisplay (State& s, int l) : layer (l), parameters (s)
 {
     setInterceptsMouseClicks (false, false);
     startTimerHz (30);
@@ -55,8 +56,10 @@ void ParameterDisplay::timerCallback()
 {
     if (! isShowing()) return;
     parameters.read (now);
-    if (std::memcmp (&now, &last, sizeof (now)) == 0) return; // plain floats without padding
+    const int revision = extraRevision();
+    if (std::memcmp (&now, &last, sizeof (now)) == 0 && revision == lastRevision) return; // plain floats without padding
     last = now;
+    lastRevision = revision;
     repaint();
 }
 
@@ -72,16 +75,22 @@ void WaveformDisplay::draw (Graphics& g, Rectangle<float> r, const LayerValues& 
 {
     g.setColour (colours::track);
     g.drawHorizontalLine (roundToInt (r.getCentreY()), r.getX(), r.getRight());
-    const auto& tables = BandlimitedTables::get();
+    const auto& basic = BandlimitedTables::get();
     const auto& p = v.osc[index];
     const auto wave = static_cast<Wave> (roundToInt (p[osc::wave]));
     const auto shaper = static_cast<Shaper> (roundToInt (p[osc::shaper]));
+    const bool table = roundToInt (p[osc::engine]) == static_cast<int> (EngineType::wavetable);
+    const auto bank = tables.getBank (layer, index);
+    WavetableEngine::Reader reader { bank.get(), 0, p[osc::frameSteps] > 0.5f, static_cast<Warp> (roundToInt (p[osc::warpMode])) };
+    float levelMix = 0.0f;
+    WavetableEngine::limitSpectrum (p[osc::spectrum], 4, reader.level, levelMix);
     drawCurve (g, *this, r, false, [&] (float t)
     {
         double phase = t * 1.9999 + p[osc::phase]; // two cycles
         const double half = 0.5 * phase - std::floor (0.5 * phase);
         phase -= std::floor (phase);
-        float y = VirtualAnalogEngine::shape (tables, wave, 8, phase, p[osc::width]) + p[osc::sub] * BandlimitedTables::read (tables.sine(), half);
+        const auto fixed = toPhase (phase);
+        float y = (table ? reader.read (fixed, p[osc::position], levelMix, p[osc::warpAmount]) : VirtualAnalogEngine::shape (basic, wave, 8, fixed, p[osc::width])) + p[osc::sub] * BandlimitedTables::read (basic.sine(), half);
         y = VirtualAnalogEngine::drive (shaper, y, p[osc::drive]);
         return r.getCentreY() - y * (shaper == Shaper::off ? 0.40f / (1.0f + p[osc::sub]) : 0.40f) * r.getHeight();
     });

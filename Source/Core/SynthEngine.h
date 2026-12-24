@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "VoiceManager.h"
+#include "../Engines/Wavetable/WavetableStore.h"
 
 namespace penta
 {
@@ -14,6 +15,9 @@ public:
     /** Where the audio thread writes new parameter values, once per block, before anything else. */
     ParameterValues& values() noexcept { return params; }
     void valuesChanged() noexcept;
+
+    /** The tables for this block; they must stay valid until render() returns. */
+    void setTables (const WavetableStore::InUse&) noexcept;
 
     void handleMidi (const juce::MidiMessage&) noexcept;
     /** Sent to every layer whose key, velocity and channel limits accept it. */

@@ -1,5 +1,6 @@
 #pragma once
 #include "LayerView.h"
+#include "../TableChoice.h"
 
 namespace penta
 {
@@ -7,7 +8,7 @@ namespace penta
 class RoutingPanel final : public Panel
 {
 public:
-    RoutingPanel (State&, int layer);
+    RoutingPanel (State&, int layer, EditorContext&);
     void resized() override;
     void paint (juce::Graphics&) override;
     void refresh();
@@ -15,9 +16,10 @@ public:
 private:
     struct Card
     {
-        Card (State&, int layer, int oscillator);
+        Card (State&, int layer, int oscillator, EditorContext&);
         WaveformDisplay display;
-        Choice wave, output;
+        Choice engine, wave, output;
+        TableChoice table;
         Knob level;
         juce::Rectangle<int> area;
     };
@@ -38,7 +40,7 @@ private:
 class MainPage final : public LayerView
 {
 public:
-    MainPage (State&, int layer, AudioToGui&);
+    MainPage (State&, int layer, EditorContext&);
     void resized() override;
 
 private:

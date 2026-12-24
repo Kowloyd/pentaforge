@@ -14,7 +14,7 @@ SystemPage::SystemPage (State& s)
     info.setFont (font (18.0f));
     info.setColour (juce::Label::textColourId, colours::dim);
     info.setJustificationType (juce::Justification::topLeft);
-    info.setText (juce::String ("Pentaforge ") + PENTAFORGE_VERSION + "\nPhase 2: two layers, three Virtual Analog oscillators per layer, routing, modulation\nBuilt with "
+    info.setText (juce::String ("Pentaforge ") + PENTAFORGE_VERSION + "\nPhase 3: Virtual Analog and Wavetable engines, two layers, routing, modulation\nBuilt with "
                       + juce::SystemStats::getJUCEVersion(), juce::dontSendNotification);
 }
 

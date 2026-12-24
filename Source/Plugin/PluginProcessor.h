@@ -37,12 +37,18 @@ public:
 
     juce::AudioProcessorValueTreeState state;
     penta::ParameterUndo undo;
+    penta::WavetableStore wavetables;
     penta::AudioToGui toGui;
     penta::NoteQueue screenKeys;
     std::atomic<float> editorScale { 0.0f }; // 0: not chosen yet
 
+    /** Problems found while loading a project, for the editor to show once. */
+    juce::StringArray takeLoadProblems();
+
 private:
-    static constexpr int kStateVersion = 1;
+    juce::CriticalSection problemLock;
+    juce::StringArray loadProblems;
+    static constexpr int kStateVersion = 2; // 2 added wavetables
     penta::ParameterManager parameters;
     penta::SynthEngine synth;
     std::vector<float> monoScratch; // second channel when the host asks for mono

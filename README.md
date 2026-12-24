@@ -1,22 +1,27 @@
-# Pentaforge 0.2.0 (faza 2)
+# Pentaforge 0.3.0 (faza 3)
 
 Softverski sintisajzer za ličnu upotrebu: C++17, JUCE 9.0.7, CMake. Radno ime.
 
 ## Šta radi
 
 - **Dva sloja:** Single ili Dual, podjela 16 glasova, split po klavijaturi i jačini udarca, MIDI kanal, transpozicija i štimovanje po sloju
-- **Tri oscilatora po sloju** (Virtual Analog): sine, triangle, saw, pulse, sub, šum, unison do 8 glasova, drift, wavefolder, saturacija, clip
+- **Tri oscilatora po sloju**, svaki kao Virtual Analog (sine, triangle, saw, pulse) ili Wavetable; uz oba idu sub, šum, unison do 8 glasova, drift, wavefolder, saturacija i clip
+- **Wavetable:** 13 fabričkih tabela, pozicija sa glatkim prelazom ili koracima, ograničenje spektra, warp (Bend, Formant)
+- **Wavetable editor:** crtanje talasa, harmonici, kopiranje i morph frejmova, formule, smooth, normalize, 64/128/256 frejmova, 256 do 2048 uzoraka po frejmu
+- **Uvoz i izvoz:** WAV i AIFF, resinteza snimka prema njegovoj visini tona, WAV izvoz sa 2048 uzoraka po frejmu
 - **Routing:** veze 1 > 2, 2 > 3 i 1 > 3, svaka kao FM, PM, ring, sync ili cross; izlaz kroz filter ili mimo njega
 - **Filter i ADSR** po sloju
-- **Modulacija:** drugi envelope, jedan LFO i 8 slotova po sloju, 8 izvora i 38 odredišta
+- **Modulacija:** drugi envelope, jedan LFO i 8 slotova po sloju, 8 izvora i 47 odredišta
 - MIDI: note, sustain pedala, pitch bend, mod wheel, aftertouch (kanalni i po noti)
-- 222 parametra, čuvanje u projektu, Undo/Redo, bypass, prozor od 50 % do 150 %
+- 258 parametara, čuvanje u projektu, Undo/Redo, bypass, prozor od 50 % do 150 %
 
-Projekti sačuvani sa verzijom 0.1.0 otvaraju se i zvuče isto.
+Projekti iz verzija 0.1.0 i 0.2.0 otvaraju se i zvuče isto. Sopstvene tabele se čuvaju u samom projektu.
+
+Sačuvane tabele su u folderu `Pentaforge/Wavetables`: na Windowsu u `%APPDATA%`, na Linuxu u `~/.config`.
 
 ## Šta još ne postoji
 
-Wavetable, Granular, Resonator, FM Matrix, ostali filteri, MPE, arpeggiator, sekvencer, efekti, randomize i preseti.
+Granular, Resonator, FM Matrix, ostali filteri, MPE, arpeggiator, sekvencer, efekti, randomize i preseti.
 U interfejsu ih nema dok ne prorade. Raspored je u `Docs/ARHITEKTURA.md`.
 
 ## Kompajliranje

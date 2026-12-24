@@ -21,6 +21,7 @@ enum class Wave { sine, triangle, saw, pulse };
 enum class Shaper { off, fold, saturate, clip };
 enum class Output { filter, direct };
 enum class LinkMode { off, fm, pm, ring, sync, cross };
+enum class Warp { off, bend, formant };
 enum class LfoShape { sine, triangle, saw, square, sampleHold };
 
 /** Which oscillator drives which: link 0 is 1>2, link 1 is 2>3, link 2 is 1>3. */

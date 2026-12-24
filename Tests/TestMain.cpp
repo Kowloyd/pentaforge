@@ -7,7 +7,11 @@
 #include <set>
 #include "AllocationGuard.h"
 #include "Core/Constants.h"
+#include "Engines/Wavetable/FactoryTables.h"
+#include "GUI/Pages/WavetablePage.h"
 #include "Plugin/PluginEditor.h"
+#include "WavetableEditor/WavetableTools.h"
+#include <thread>
 
 using namespace juce;
 JUCE_BEGIN_IGNORE_WARNINGS_GCC_LIKE ("-Wfloat-equal") // exact silence is meant literally here
@@ -20,7 +24,8 @@ const String oscWave = osc (0, 0, penta::osc::wave), oscOctave = osc (0, 0, pent
              release = ampEnv (0, penta::env::release), velocityAmount = velocity (0), volume = global (penta::global::volume), tuning = global (penta::global::tuning),
              bendRange = global (penta::global::bendRange), polyphony = global (penta::global::polyphony), bypass = global (penta::global::bypass), mode = global (penta::global::mode);
 }
-using penta::Shaper; using penta::LinkMode;
+using penta::Shaper; using penta::LinkMode; using penta::FactoryTables; using penta::Wavetable;
+namespace tools = penta::tools;
 
 namespace
 {
@@ -379,14 +384,15 @@ void testModulation()
             s (penta::osc::wave, 3); s (penta::osc::level, 0.5f); s (penta::osc::unison, 3); s (penta::osc::shaper, 2); s (penta::osc::semi, (float) (o * 5));
             s (penta::osc::sub, 0.3f); s (penta::osc::noise, 0.1f); s (penta::osc::drift, 0.3f);
         }
+        if (destination > 38) for (int o = 0; o < 3; ++o) { r.set (ids::osc (0, o, penta::osc::engine), 1); r.set (ids::osc (0, o, penta::osc::warpMode), 1); r.set (ids::osc (0, o, penta::osc::position), 0.4f); r.set (ids::osc (0, o, penta::osc::spectrum), 0.6f); }
         r.set (ids::link (0, 0, false), 2); r.set (ids::link (0, 1, false), 3); r.set (ids::link (0, 2, false), 1);
         r.set (ids::mod (0, 0, ids::Slot::source), (float) source); r.set (ids::mod (0, 0, ids::Slot::destination), (float) destination); r.set (ids::mod (0, 0, ids::Slot::amount), amount);
         MidiBuffer m = note (50, 5, -1, 0.7f);
         m.addEvent (MidiMessage::controllerEvent (1, 1, 100), 0); m.addEvent (MidiMessage::channelPressureChange (1, 90), 0); m.addEvent (MidiMessage::pitchWheel (1, 11000), 0);
         return r.run (12000, m);
     };
-    const auto plain = render (0, 0, 0);
-    const auto test = [&] (int s, int d, StringArray& dead) { if (difference (plain, render (s, d, 0.6f)) < 0.003f) dead.add (penta::mod::sourceNames()[s] + " > " + penta::mod::destinationNames()[d]); };
+    const auto plain = render (0, 0, 0), plainTable = render (0, 39, 0);
+    const auto test = [&] (int s, int d, StringArray& dead) { if (difference (d > 38 ? plainTable : plain, render (s, d, 0.6f)) < 0.003f) dead.add (penta::mod::sourceNames()[s] + " > " + penta::mod::destinationNames()[d]); };
     StringArray dead;
     for (int s = 1; s < penta::mod::sourceCount; ++s) test (s, 2, dead);
     check (dead.isEmpty(), "all " + String (penta::mod::sourceCount - 1) + " sources move the filter " + dead.joinIntoString (", "));
@@ -410,6 +416,186 @@ void testPhase1()
     const auto a = r.run (20000, m); const auto* old = static_cast<const float*> (audio.getData()); float d = 0, top = 0;
     for (int i = 0; i < 20000; ++i) { d = jmax (d, std::abs (a.getSample (0, i) - old[i])); top = jmax (top, std::abs (old[i])); }
     check (audio.getSize() == 80000 && top > 0.05f && d < 0.001f, "sound the same: largest difference " + String (d, 6) + " at a peak of " + String (top, 3));
+}
+
+void testPhase2()
+{
+    section ("Projects saved with phase 2");
+    const File folder (PENTAFORGE_TEST_DATA); MemoryBlock saved, audio;
+    folder.getChildFile ("phase2.state").loadFileAsData (saved); folder.getChildFile ("phase2.f32").loadFileAsData (audio);
+    Rig r; for (auto* q : r.p.getParameters()) if (q != r.p.getBypassParameter()) q->setValueNotifyingHost (0.7f);
+    r.p.setStateInformation (saved.getData(), (int) saved.getSize()); r.p.reset();
+    MidiBuffer m = note (48, 0, 12000, 0.8f); m.addEvents (note (55, 3000, 13000, 0.5f), 0, -1, 0); m.addEvents (note (64, 6000, 14000), 0, -1, 0);
+    const auto a = r.run (20000, m); const auto* old = static_cast<const float*> (audio.getData()); float d = 0, top = 0;
+    for (int i = 0; i < 20000; ++i) { d = jmax (d, std::abs (a.getSample (0, i) - old[i])); top = jmax (top, std::abs (old[i])); }
+    check (audio.getSize() == 80000 && top > 0.05f && d < 0.005f, "sound the same: largest difference " + String (d, 6) + " at a peak of " + String (top, 3));
+}
+
+float frameDifference (const Wavetable::Frame& a, const Wavetable::Frame& b) { float d = 0; for (size_t i = 0; i < jmin (a.size(), b.size()); ++i) d = jmax (d, std::abs (a[i] - b[i])); return d; }
+
+void useTable (Rig& r, int o, int factory, float position)
+{
+    r.p.wavetables.set (0, o, FactoryTables::get (factory)); r.set (ids::osc (0, o, penta::osc::engine), 1); r.set (ids::osc (0, o, penta::osc::position), position);
+}
+
+void testWavetableSound()
+{
+    section ("Wavetable engine");
+    for (double rate : { 44100.0, 48000.0, 96000.0 })
+    {
+        double worst = -300; String where;
+        for (int table : { 0, 6, 7, 10, 12 }) for (int n : { 36, 48, 72, 96, 108 })
+        {
+            Rig r (rate); r.plain(); useTable (r, 0, table, 0.77f);
+            const double db = stray (r, n); if (db > worst) { worst = db; where = FactoryTables::names()[table] + ", note " + String (n); }
+        }
+        check (worst < -75, String (rate, 0) + " Hz: worst stray component " + String (worst, 1) + " dB (" + where + ")");
+    }
+    for (int warp : { 1, 2 })
+    {
+        double worst = -300; for (int n : { 48, 72, 84 }) { Rig r; r.plain(); useTable (r, 0, 0, 0.66f); r.set (ids::osc (0, 0, penta::osc::warpMode), (float) warp); r.set (ids::osc (0, 0, penta::osc::warpAmount), 0.6f); worst = jmax (worst, stray (r, n)); }
+        check (worst < -50, String (warp == 1 ? "bend" : "formant") + " warp of a saw: worst stray component " + String (worst, 1) + " dB");
+    }
+    {
+        Rig r; r.plain(); useTable (r, 0, 0, 0.0f); const auto s = spectrum (r.run (8192 + kFft, note (69)), 8192); // the first frame is a sine
+        check (std::abs (1200 * std::log2 (strongestHz (s, r.rate) / 440.0)) < 0.1, "tuning");
+        Rig t; t.plain(); useTable (t, 0, 0, 1.0f); t.set (ids::osc (0, 0, penta::osc::spectrum), 0); const auto q = spectrum (t.run (8192 + kFft, note (45)), 8192);
+        const auto at = [&] (double hz) { return q[(size_t) roundToInt (hz * kFft / 48000)]; };
+        check (at (330) < at (110) * 0.001f, "spectrum at 0 leaves only the fundamental of a square wave");
+    }
+    {
+        Rig r; r.plain(); useTable (r, 0, 8, 0.1f); r.run (9600, note (45)); const float steady = sharpest (r.run (4800)), top = peak (r.run (4800)); float worst = 0;
+        for (int i = 0; i < 12; ++i) { r.p.wavetables.set (0, 0, FactoryTables::get (i % 2 ? 8 : 0)); worst = jmax (worst, sharpest (r.run (2400))); }
+        check (worst < 0.05f * top + 3 * steady, "replacing the table while a note sounds: sharpest step " + String (100 * worst / top, 2) + " % of the peak");
+        worst = 0; for (int i = 0; i < 20; ++i) { r.set (ids::osc (0, 0, penta::osc::position), i % 2 ? 0.3f : 0.0f); r.set (ids::osc (0, 0, penta::osc::spectrum), i % 3 ? 1.0f : 0.3f); worst = jmax (worst, sharpest (r.run (2400))); }
+        check (worst < 0.05f * top + 3 * steady, "position and spectrum jumps: sharpest step " + String (100 * worst / top, 2) + " % of the peak");
+        worst = 0; for (int i = 0; i < 6; ++i) { r.set (ids::osc (0, 0, penta::osc::engine), (float) (i % 2)); r.set (ids::oscWave, 0); worst = jmax (worst, sharpest (r.run (4800))); }
+        check (worst < 0.05f * top + 3 * steady, "switching engines: sharpest step " + String (100 * worst / top, 2) + " % of the peak");
+    }
+    StringArray flawed; for (int i = 0; i < FactoryTables::names().size(); ++i)
+    {
+        const auto t = FactoryTables::get (i); bool ok = t->valid() && t->numFrames() == 64; for (auto& f : t->frames) { float top = 0; for (float x : *f) { ok = ok && std::isfinite (x); top = jmax (top, std::abs (x)); } ok = ok && top > 0.99f && top < 1.01f; }
+        for (int j = 0; j < i; ++j) ok = ok && frameDifference (t->frame (40), FactoryTables::get (j)->frame (40)) > 0.05f;
+        if (! ok) flawed.add (t->name);
+    }
+    check (flawed.isEmpty(), String (FactoryTables::names().size()) + " factory tables are complete and different " + flawed.joinIntoString (", "));
+}
+
+void testTableExchange (int replacements = 400, int pause = 0) // a memory checker needs fewer, and gaps between blocks
+{
+    section ("Replacing tables while the audio thread plays");
+    Rig r (48000, 64); r.set (ids::mode, 1); for (int o = 0; o < 3; ++o) { useTable (r, o, 0, 0.5f); r.set (ids::osc (0, o, penta::osc::level), 0.5f); r.set (ids::osc (1, o, penta::osc::engine), 1); }
+    MidiBuffer m; for (int i = 0; i < 16; ++i) m.addEvent (MidiMessage::noteOn (1, 40 + i, 1.0f), 0);
+    std::atomic<bool> stop { false }, ok { true }; std::atomic<int> heap { 0 }, blocks { 0 };
+    std::thread audio ([&]
+    {
+        AudioBuffer<float> b (2, 64); MidiBuffer first (m);
+        while (! stop) { { AllocationGuard g; r.p.processBlock (b, first); heap += g.count(); } ok = ok && finite (b); ++blocks; if (pause > 0) Thread::sleep (pause); }
+    });
+    Random rnd (2);
+    for (int i = 0; i < replacements; ++i)
+    {
+        auto t = tools::edited (*FactoryTables::get (rnd.nextInt (13))); auto f = t->frame (3); f[(size_t) rnd.nextInt (2048)] = 0.5f; t->frames[3] = Wavetable::share (f); t->frames.resize ((size_t) (1 + rnd.nextInt (8)), t->frames[0]);
+        r.p.wavetables.set (rnd.nextInt (2), rnd.nextInt (3), t);
+    }
+    stop = true; audio.join();
+    check (ok && heap == 0 && blocks > 20, String (replacements) + " replacements during " + String (blocks.load()) + " blocks: no bad sample, " + String (heap.load()) + " heap calls");
+}
+
+void testWavetableTools()
+{
+    section ("Wavetable editing, import and export");
+    const auto source = FactoryTables::get (10); const auto& f = source->frame (20);
+    check (frameDifference (tools::fromSpectrum (tools::toSpectrum (f), 2048), f) < 1e-3f, "a wave survives the way through its harmonics");
+    {
+        const auto bigger = tools::withFrameCount (*source, 256), back = tools::withFrameCount (*bigger, 64);
+        check (bigger->numFrames() == 256 && back->numFrames() == 64 && frameDifference (back->frame (63), source->frame (63)) < 1e-6f, "64, 128 and 256 frames");
+        const auto small = tools::withFrameSize (*FactoryTables::get (4), 512); check (small->valid() && small->frameSize == 512 && frameDifference (tools::resized (small->frame (30), 2048), FactoryTables::get (4)->frame (30)) < 1e-3f, "changing the resolution keeps the wave");
+    }
+    {
+        auto t = tools::edited (*FactoryTables::get (0)); const auto shape = [] (float phase) { tools::Spectrum s (1024); s.magnitude[1] = 1; s.phase[1] = phase; return tools::fromSpectrum (s, 2048); };
+        t->frames[0] = Wavetable::share (shape (0)); t->frames[10] = Wavetable::share (shape (3.0f));
+        const auto cross = tools::withMorph (*t, 0, 10, tools::Morph::crossfade), spectral = tools::withMorph (*t, 0, 10, tools::Morph::spectral);
+        const auto level = [] (const Wavetable::Frame& w) { return tools::toSpectrum (w).magnitude[1]; };
+        check (level (cross->frame (5)) < 0.2f && std::abs (level (spectral->frame (5)) - 1.0f) < 0.01f, "spectral morph keeps harmonics that a crossfade cancels");
+    }
+    {
+        Wavetable::Frame w (2048); for (size_t i = 0; i < 2048; ++i) w[i] = i < 1024 ? 0.4f : -0.2f; const float edge = sharpest (AudioBuffer<float> (std::array<float*, 1> { w.data() }.data(), 1, 2048));
+        tools::removeDC (w); tools::normalise (w); float top = 0; double sum = 0; for (float x : w) { top = jmax (top, std::abs (x)); sum += x; }
+        auto smooth = w; for (int i = 0; i < 20; ++i) tools::smooth (smooth);
+        check (std::abs (top - 1.0f) < 1e-5f && std::abs (sum / 2048) < 1e-5 && tools::toSpectrum (smooth).magnitude[101] < 0.1f * tools::toSpectrum (w).magnitude[101] && edge > 0, "normalize and smooth");
+    }
+    {
+        penta::Formula q; const auto value = [&] (const char* t, float x, float y) { return q.compile (t).isEmpty() ? q.evaluate (x, y) : -999.0f; };
+        check (std::abs (value ("2+3*4^2/(1+1)-1", 0, 0) - 25) < 1e-4f && std::abs (value ("-2^2", 0, 0) + 4) < 1e-4f && std::abs (value ("sin(2*pi*x)*y", 0.25f, 0.5f) - 0.5f) < 1e-5f
+               && std::abs (value ("max(min(x,y), mod(7,4)) - saw(0.25)", 0, 1) - 2.5f) < 1e-5f && std::abs (value ("tri(0.25)+square(0.6)", 0, 0)) < 1e-5f && value ("1/0+log(-1)", 0, 0) == 0.0f, "formulas give the right numbers");
+        StringArray accepted; for (auto* t : { "", "sin", "sin(", "2+", "(1", "1)", "foo(x)", "x y", "min(1)", "*3", "2**3" }) if (q.compile (t).isEmpty()) accepted.add (t);
+        accepted.addArray (q.compile (String::repeatedString ("(", 400)).isEmpty() ? StringArray ("deep") : StringArray());
+        check (accepted.isEmpty(), "wrong formulas are refused with a message " + accepted.joinIntoString (" | "));
+    }
+    const auto folder = File::createTempFile ("pentaforge"); folder.createDirectory();
+    {
+        const auto file = folder.getChildFile ("table.wav"); const auto problem = tools::writeWav (*source, file); tools::Audio a; String how; const auto read = tools::readAudio (file, a);
+        const auto t = tools::importAudio ("table", a, how); float d = 1; if (t != nullptr && t->numFrames() == 64) { d = 0; for (int i = 0; i < 64; ++i) d = jmax (d, frameDifference (t->frame (i), source->frame (i))); }
+        check (problem.isEmpty() && read.isEmpty() && a.cycleLength == 2048 && d < 1e-6f, "WAV export and import return the same 64 frames");
+        const auto junk = folder.getChildFile ("junk.wav"); junk.replaceWithText ("RIFF nonsense"); check (tools::readAudio (junk, a).isNotEmpty(), "a damaged file gives a message");
+        for (int bits : { 16, 24, 32 }) for (bool aiff : { false, true })
+        {
+            if (aiff && bits == 32) continue;
+            const auto g = folder.getChildFile ("pcm" + String (bits) + (aiff ? ".aiff" : ".wav")); AudioBuffer<float> b (2, 4096); for (int c = 0; c < 2; ++c) for (int i = 0; i < 4096; ++i) b.setSample (c, i, 0.5f * std::sin (MathConstants<float>::twoPi * (float) i / 2048));
+            std::unique_ptr<AudioFormat> format; if (aiff) format = std::make_unique<AiffAudioFormat>(); else format = std::make_unique<WavAudioFormat>();
+            std::unique_ptr<OutputStream> out = g.createOutputStream(); auto w = format->createWriterFor (out, AudioFormatWriterOptions().withSampleRate (44100).withNumChannels (2).withBitsPerSample (bits));
+            if (w != nullptr) { w->writeFromAudioSampleBuffer (b, 0, 4096); w.reset(); }
+            const auto err = tools::readAudio (g, a); check (err.isEmpty() && a.samples.size() == 4096 && std::abs (a.samples[512] - 0.5f) < 0.001f, "reads " + String (bits) + "-bit stereo " + (aiff ? "AIFF" : "WAV"));
+        }
+    }
+    {
+        std::vector<float> tone (66150); double p = 0; // 1.5 s gliding from 196 to 207 Hz while harmonic 3 fades in
+        for (size_t i = 0; i < tone.size(); ++i) { const double t = (double) i / (double) tone.size(); p += (196.0 + 11.0 * t) / 44100.0; tone[i] = (float) (0.5 * std::sin (MathConstants<double>::twoPi * p) + 0.25 * std::sin (MathConstants<double>::twoPi * 2 * p) + 0.4 * t * std::sin (MathConstants<double>::twoPi * 3 * p)); }
+        const auto t = tools::resynthesise ("tone", tone, 44100.0, 64); bool ok = t != nullptr; double worst = 0;
+        if (ok) for (int i : { 0, 20, 40, 63 }) { const auto s = tools::toSpectrum (t->frame (i)); worst = jmax (worst, (double) std::abs (s.magnitude[2] / s.magnitude[1] - 0.5f), std::abs (s.magnitude[3] / s.magnitude[1] - 0.8 * jlimit (0.01, 0.99, i / 63.0))); }
+        check (ok && worst < 0.05, "resynthesis follows pitch and harmonics (largest error " + String (100 * worst, 1) + " %)");
+        std::vector<float> hiss (30001); Random rnd (4); for (auto& x : hiss) x = rnd.nextFloat() - 0.5f; String how;
+        check (tools::importAudio ("hiss", { hiss, 44100.0, 0 }, how) == nullptr && how.isNotEmpty(), "noise without a pitch is refused with a message");
+    }
+    folder.deleteRecursively();
+}
+
+void testWavetablePage()
+{
+    section ("Wavetable editor");
+    Rig r; std::unique_ptr<AudioProcessorEditor> e (r.p.createEditor()); e->addToDesktop (0); e->setVisible (true);
+    penta::EditorContext context { r.p.wavetables, r.p.undo, r.p.toGui, {} }; penta::WavetablePage page (r.p.state, 0, context); e->addAndMakeVisible (page); page.setBounds (0, 0, 1464, 762);
+    const auto table = [&] { return r.p.wavetables.get (0, 0); }; const auto before = table();
+    std::function<Component* (Component&, bool)> find = [&] (Component& c, bool wave) -> Component* { if (wave ? dynamic_cast<penta::WaveCanvas*> (&c) != nullptr : dynamic_cast<penta::HarmonicCanvas*> (&c) != nullptr) return &c; for (auto* k : c.getChildren()) if (auto* f = find (*k, wave)) return f; return nullptr; };
+    const auto drag = [&] (Component& c, Point<float> a, Point<float> b)
+    {
+        const auto event = [&] (Point<float> p) { return MouseEvent (Desktop::getInstance().getMainMouseSource(), p, ModifierKeys::leftButtonModifier, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, &c, &c, Time::getCurrentTime(), a, Time::getCurrentTime(), 1, true); };
+        c.mouseDown (event (a)); c.mouseDrag (event (b)); c.mouseUp (event (b));
+    };
+    auto* wave = find (page, true); const auto size = wave->getLocalBounds().toFloat();
+    drag (*wave, { size.getWidth() * 0.25f, 10.0f }, { size.getWidth() * 0.5f, 10.0f });
+    check (table()->frame (0)[800] > 0.99f && table()->frame (1) == before->frame (1), "drawing changes the wave of this frame only");
+    r.p.undo.undo(); check (table() == before, "one undo step takes the whole stroke back");
+    auto* bars = find (page, false); const auto area = bars->getLocalBounds().toFloat().reduced (12.0f, 10.0f); const float x = area.getX() + area.getWidth() * 4.5f / 64.0f;
+    drag (*bars, { x, area.getY() }, { x, area.getY() }); const auto s = tools::toSpectrum (table()->frame (0));
+    check (std::abs (s.magnitude[5] - 1.0f) < 0.01f && std::abs (s.magnitude[1] - 1.0f) < 0.05f && s.magnitude[7] < 0.01f, "dragging a bar sets that harmonic alone");
+    page.formula.setText ("square(x)*y"); page.makeFromFormula(); check (table()->numFrames() == 64 && std::abs (table()->frame (63)[100] - 1.0f) < 0.01f && std::abs (table()->frame (0)[100]) < 0.01f, "a formula fills the table");
+    const auto made = table(); page.formula.setText ("square("); page.makeFromFormula(); check (table() == made && page.getStatus().isNotEmpty(), "a wrong formula changes nothing and says why: " + page.getStatus());
+    page.import (File (PENTAFORGE_TEST_DATA).getChildFile ("phase1.state"), false); check (table() == made && page.getStatus().isNotEmpty(), "an unreadable file changes nothing and says why: " + page.getStatus());
+}
+
+void testWavetableState()
+{
+    section ("Wavetables in projects");
+    Rig a, b; auto own = tools::edited (*FactoryTables::get (3)); own->name = "Mine"; a.p.wavetables.set (0, 1, own); a.p.wavetables.set (1, 2, FactoryTables::get (7));
+    MemoryBlock d; a.p.getStateInformation (d); b.p.setStateInformation (d.getData(), (int) d.getSize());
+    const auto mine = b.p.wavetables.get (0, 1), factory = b.p.wavetables.get (1, 2); float worst = 0; if (mine->numFrames() == 64) for (int i = 0; i < 64; ++i) worst = jmax (worst, frameDifference (mine->frame (i), own->frame (i))); else worst = 9;
+    check (worst == 0.0f && mine->name == "Mine" && factory->factoryIndex == 7 && b.p.wavetables.get (0, 0)->factoryIndex == 0, "own and factory tables return exactly (project size " + String (d.getSize() / 1024) + " kB)");
+    auto tree = a.p.wavetables.save(); tree.getChild (0).setProperty ("data", MemoryBlock ("broken", 6), nullptr); penta::WavetableStore s;
+    check (s.load (tree).size() == 1 && s.get (0, 1)->factoryIndex == 0, "a damaged table gives a message and falls back to a factory table");
+    a.p.undo.changeTable (a.p.wavetables, 0, 0, a.p.wavetables.get (0, 0), FactoryTables::get (5)); a.p.undo.undo(); const int undone = a.p.wavetables.get (0, 0)->factoryIndex; a.p.undo.redo();
+    check (undone == 0 && a.p.wavetables.get (0, 0)->factoryIndex == 5, "table changes can be undone and redone");
 }
 
 void testStability()
@@ -475,6 +661,12 @@ void testParameters()
                     r.set (ids::mod (l, s, ids::Slot::source), (float) (s % 2 + 1)); r.set (ids::mod (l, s, ids::Slot::destination), (float) (s + 2)); r.set (ids::mod (l, s, ids::Slot::amount), 0.3f);
                 }
                 r.set (ids::filter (l, penta::flt::cutoff), 2000); r.set (ids::modEnv (l, penta::env::sustain), 0.5f);
+            }
+            if (id.contains ("_wt_")) // these belong to the other engine
+            {
+                const auto slot = id.upToFirstOccurrenceOf ("_wt_", true, false).dropLastCharacters (4) + "_";
+                r.set (slot + "engine", 1); r.set (slot + "wt_warp", 1); r.set (slot + "wt_position", 0.45f);
+                r.p.wavetables.set (slot.startsWith ("a") ? 0 : 1, slot[5] - '1', tools::withFrameCount (*FactoryTables::get (0), 4));
             }
             if (changed)
             {
@@ -554,6 +746,7 @@ void testEditor (const File& shots)
     r.set (ids::osc (0, 2, penta::osc::level), 0.4f); r.set (ids::osc (0, 2, penta::osc::wave), 3); r.set (ids::osc (0, 2, penta::osc::unison), 5); r.set (ids::osc (0, 0, penta::osc::shaper), 1);
     r.set (ids::link (0, 0, false), 2); r.set (ids::link (0, 2, false), 5); r.set (ids::mod (0, 0, ids::Slot::source), 1); r.set (ids::mod (0, 0, ids::Slot::destination), 2); r.set (ids::mod (0, 0, ids::Slot::amount), 0.45f);
     r.set (ids::mod (0, 1, ids::Slot::source), 2); r.set (ids::mod (0, 1, ids::Slot::destination), 1); r.set (ids::mod (0, 1, ids::Slot::amount), -0.1f);
+    useTable (r, 0, 9, 0.35f); r.set (ids::osc (0, 0, penta::osc::warpMode), 1);
     MessageManager::getInstance()->runDispatchLoopUntil (300);
     const auto enabled = [&] (const String& id) { std::function<bool (Component&)> find = [&] (Component& c) { if (c.getComponentID() == id && c.isShowing()) return c.isEnabled(); for (auto* k : c.getChildren()) if (find (*k)) return true; return false; }; return find (*e); };
     check (enabled (ids::link (0, 0, true)) && ! enabled (ids::link (0, 1, true)), "amounts are active only for connections in use");
@@ -577,13 +770,14 @@ void testSpeed()
     struct Case { const char* name; int oscs, unison, link; bool shaper; double limit; };
     for (const auto& c : { Case { "one oscillator", 1, 1, 0, false, 10 }, Case { "three oscillators", 3, 1, 0, false, 15 }, Case { "three oscillators, unison 8", 3, 8, 0, false, 50 },
                            Case { "PM routing", 3, 1, 2, false, 50 }, Case { "cross modulation", 3, 1, 5, false, 70 }, Case { "unison 8, PM, shapers (budget limits)", 3, 8, 2, true, 60 },
-                           Case { "unison 8, cross, shapers (worst case)", 3, 8, 5, true, 70 } })
+                           Case { "unison 8, cross, shapers (worst case)", 3, 8, 5, true, 70 }, Case { "wavetable, three oscillators", -3, 1, 0, false, 30 }, Case { "wavetable, unison 8, PM, shapers", -3, 8, 2, true, 70 } })
     {
         Rig r (48000, 256); MidiBuffer m; r.set (ids::sustain, 1);
         for (int i = 0; i < 16; ++i) m.addEvent (MidiMessage::noteOn (1, 36 + i * 3, 1.0f), 0);
         for (int o = 0; o < 3; ++o)
         {
-            r.set (ids::osc (0, o, penta::osc::level), o < c.oscs ? 0.7f : 0.0f); r.set (ids::osc (0, o, penta::osc::wave), 3); r.set (ids::osc (0, o, penta::osc::unison), (float) c.unison);
+            r.set (ids::osc (0, o, penta::osc::level), o < std::abs (c.oscs) ? 0.7f : 0.0f); r.set (ids::osc (0, o, penta::osc::wave), 3); r.set (ids::osc (0, o, penta::osc::unison), (float) c.unison);
+            if (c.oscs < 0) useTable (r, o, 10, 0.4f);
             r.set (ids::osc (0, o, penta::osc::shaper), c.shaper ? 2.0f : 0.0f); r.set (ids::link (0, o, false), (float) c.link);
         }
         r.run (4800, m);
@@ -597,7 +791,8 @@ void testSpeed()
 int main (int argc, char** argv)
 {
     ScopedJuceInitialiser_GUI gui;
-    testTuning(); testAliasing(); testNonlinearAliasing(); testBlockSizes(); testBlockSizesRich(); testNotes(); testLayers(); testModulation(); testClicks(); testStructure(); testPhase1(); testStability(); testRealtime();
+    if (SystemStats::getEnvironmentVariable ("PENTAFORGE_ONLY", {}) == "exchange") { testTableExchange (25, 50); return failures; } // for memory checkers
+    testTuning(); testAliasing(); testNonlinearAliasing(); testBlockSizes(); testBlockSizesRich(); testNotes(); testLayers(); testModulation(); testClicks(); testStructure(); testPhase1(); testPhase2(); testWavetableSound(); testTableExchange(); testWavetableTools(); testWavetablePage(); testWavetableState(); testStability(); testRealtime();
     testParameters(); testState(); testEditor (argc > 1 ? File::getCurrentWorkingDirectory().getChildFile (argv[1]) : File()); testSpeed();
     std::cout << "\n" << checks - failures << " of " << checks << " checks passed" << std::endl;
     return failures == 0 ? 0 : 1;

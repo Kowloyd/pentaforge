@@ -13,12 +13,14 @@ bool Voice::Structure::operator== (const Structure& o) const noexcept
 {
     return filterMode == o.filterMode && oversampling == o.oversampling
         && std::equal (linkMode, linkMode + kNumLinks, o.linkMode) && std::equal (shaper, shaper + kNumOscs, o.shaper)
-        && std::equal (unison, unison + kNumOscs, o.unison) && std::equal (output, output + kNumOscs, o.output);
+        && std::equal (unison, unison + kNumOscs, o.unison) && std::equal (output, output + kNumOscs, o.output)
+        && std::equal (engine, engine + kNumOscs, o.engine) && std::equal (warp, warp + kNumOscs, o.warp);
 }
 
 Voice::Voice()
 {
-    for (auto& e : engines) e = createEngine (EngineType::virtualAnalog);
+    for (auto& slot : engines)
+        for (int t = 0; t < kNumEngines; ++t) slot[t] = createEngine (static_cast<EngineType> (t));
 }
 
 void Voice::prepare (double rate)
@@ -26,7 +28,7 @@ void Voice::prepare (double rate)
     sampleRate = rate;
     fadeStep = static_cast<float> (1.0 / (0.003 * rate));
     dipStep = static_cast<float> (1.0 / (0.002 * rate));
-    for (auto& e : engines) e->prepare (rate);
+    for (auto& slot : engines) for (auto& e : slot) e->prepare (rate);
     Decimator::warmUp();
     amp.prepare (rate);
     modEnvelope.prepare (rate);
@@ -75,7 +77,9 @@ Voice::Structure Voice::wanted (const LayerValues& v) const noexcept
         s.shaper[o] = asInt (v.osc[o][osc::shaper]);
         s.unison[o] = asInt (v.osc[o][osc::unison]);
         s.output[o] = asInt (v.osc[o][osc::output]);
-        nonlinear = nonlinear || s.shaper[o] != 0;
+        s.engine[o] = asInt (v.osc[o][osc::engine]);
+        if (static_cast<EngineType> (s.engine[o]) == EngineType::wavetable) s.warp[o] = asInt (v.osc[o][osc::warpMode]);
+        nonlinear = nonlinear || s.shaper[o] != 0 || s.warp[o] != 0;
     }
     // Only processes that create new partials need oversampling.
     if (nonlinear) s.oversampling = sampleRate < 60000.0 ? 4 : sampleRate < 120000.0 ? 2 : 1;
@@ -102,6 +106,11 @@ void Voice::adopt (const Structure& s, int budget) noexcept
     settling = s.oversampling > 1 ? Decimator::kSettleSamples : 0;
 }
 
+void Voice::startEngine (int o, const LayerValues& v) noexcept
+{
+    engine (o).noteOn (v.osc[o][osc::phase], order * 3u + static_cast<unsigned> (o) + 1u);
+}
+
 void Voice::begin (const VoiceBlock& b) noexcept
 {
     const bool releaseNow = pending.released;
@@ -122,8 +131,7 @@ void Voice::begin (const VoiceBlock& b) noexcept
     modEnvelope.reset();
     modEnvelope.noteOn();
     if (releaseNow) { amp.noteOff(); modEnvelope.noteOff(); }
-    for (int o = 0; o < kNumOscs; ++o)
-        engines[(size_t) o]->noteOn (layer.values->osc[o][osc::phase], order * 3u + static_cast<unsigned> (o) + 1u);
+    for (int o = 0; o < kNumOscs; ++o) startEngine (o, *layer.values);
     frame = evaluate (layer.start, layer, b, false);
 }
 
@@ -180,7 +188,13 @@ void Voice::renderPart (const VoiceBlock& b, int offset, int n, float fade0, flo
     // A change of structure waits until the dip has reached silence.
     requested = wanted (v);
     const bool changing = ! (requested == active);
-    if (changing && dip <= 0.0f) adopt (requested, b.unisonBudget);
+    if (changing && dip <= 0.0f)
+    {
+        const auto before = active;
+        adopt (requested, b.unisonBudget);
+        for (int o = 0; o < kNumOscs; ++o)
+            if (active.engine[o] != before.engine[o]) startEngine (o, v);
+    }
     const float dipDirection = requested == active ? dipStep : -dipStep;
 
     // Control sources move to the end of this stretch, then the modulated frame follows.
@@ -191,7 +205,7 @@ void Voice::renderPart (const VoiceBlock& b, int offset, int n, float fade0, flo
 
     const Frame from = frame;
     frame = evaluate (layer.end, layer, b, true);
-    renderOscillators (b, v, from, frame, n);
+    renderOscillators (b, layer, from, frame, n);
 
     const auto mode = static_cast<FilterMode> (active.filterMode);
     const auto design = [&] (const Frame& f)
@@ -224,8 +238,9 @@ void Voice::renderPart (const VoiceBlock& b, int offset, int n, float fade0, flo
     }
 }
 
-void Voice::renderOscillators (const VoiceBlock& b, const LayerValues& v, const Frame& from, const Frame& to, int count) noexcept
+void Voice::renderOscillators (const VoiceBlock& b, const LayerContext& layer, const Frame& from, const Frame& to, int count) noexcept
 {
+    const auto& v = *layer.values;
     const int os = active.oversampling, n = count * os;
     const float step = 1.0f / static_cast<float> (n);
     const auto item = [] (const Frame& f, int o, int i) { return f[(size_t) fr::oscItem (o, i)]; };
@@ -252,9 +267,11 @@ void Voice::renderOscillators (const VoiceBlock& b, const LayerValues& v, const 
             s.detune = item (f, o, fr::detune); s.spread = item (f, o, fr::spread); s.width = item (f, o, fr::width);
             s.sub = item (f, o, fr::sub);       s.noise = item (f, o, fr::noise);   s.drift = item (f, o, fr::drift);
             s.drive = item (f, o, fr::drive);
+            s.position = item (f, o, fr::position); s.spectrum = item (f, o, fr::spectrum); s.warp = item (f, o, fr::warp);
             return s;
         };
-        engines[(size_t) o]->beginBlock ({ settings (from), settings (to), asInt (v.osc[o][osc::wave]), active.shaper[o], granted[o], os, n });
+        engine (o).beginBlock ({ settings (from), settings (to), asInt (v.osc[o][osc::wave]), active.shaper[o], granted[o], os, n,
+                                 layer.tables[o], layer.previousTables[o], active.warp[o], v.osc[o][osc::frameSteps] > 0.5f });
     }
 
     // Links run in oscillator order. Only cross modulation has a loop, so only it is cut into
@@ -291,7 +308,7 @@ void Voice::renderOscillators (const VoiceBlock& b, const LayerValues& v, const 
             bool drivesSync = false;
             for (int k = 0; k < kNumLinks; ++k)
                 drivesSync = drivesSync || (kLinks[k].from == o && static_cast<LinkMode> (active.linkMode[k]) == LinkMode::sync);
-            engines[(size_t) o]->process (in, oscL[o] + pos, oscR[o] + pos, drivesSync ? syncs[o] + pos : nullptr, stride);
+            engine (o).process (in, oscL[o] + pos, oscR[o] + pos, drivesSync ? syncs[o] + pos : nullptr, stride);
 
             for (int k = 0; k < kNumLinks; ++k)
             {

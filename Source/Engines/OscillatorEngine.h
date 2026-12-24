@@ -9,9 +9,12 @@ struct OscillatorFrame
 {
     double increment = 0.0; // cycles per rendered (oversampled) sample
     float detune = 0.0f, spread = 0.0f;
-    // Virtual Analog; each new engine adds its own values here
-    float width = 0.5f, sub = 0.0f, noise = 0.0f, drift = 0.0f, drive = 0.0f;
+    float sub = 0.0f, noise = 0.0f, drift = 0.0f, drive = 0.0f;
+    float width = 0.5f;                                    // Virtual Analog
+    float position = 0.0f, spectrum = 1.0f, warp = 0.0f;  // Wavetable
 };
+
+class WavetableBank;
 
 struct OscillatorBlock
 {
@@ -19,6 +22,11 @@ struct OscillatorBlock
     const OscillatorFrame& end;
     int wave, shaper, unison, oversampling;
     int numSamples; // total length of the process() calls that follow
+    // Wavetable: previousTable is set while a voice may still have to fade out of a replaced table
+    const WavetableBank* table = nullptr;
+    const WavetableBank* previousTable = nullptr;
+    int warp = 0;
+    bool steppedFrames = false;
 };
 
 /** Audio-rate connections from other oscillators. Null means not connected. */
@@ -44,7 +52,8 @@ public:
 };
 
 /** Only engines that exist are listed; later phases append, never reorder. */
-enum class EngineType { virtualAnalog };
+enum class EngineType { virtualAnalog, wavetable };
+constexpr int kNumEngines = 2;
 
 std::unique_ptr<OscillatorEngine> createEngine (EngineType);
 }

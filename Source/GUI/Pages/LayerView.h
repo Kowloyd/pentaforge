@@ -30,6 +30,7 @@ public:
         addChildComponent (b);
     }
     void resized() override { a.setBounds (getLocalBounds()); b.setBounds (getLocalBounds()); }
+    View& forLayer (int l)  { return l == 0 ? a : b; }
     void showLayer (int l)  { a.setVisible (l == 0); b.setVisible (l == 1); }
 
 private:

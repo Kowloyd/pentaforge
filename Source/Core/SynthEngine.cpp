@@ -26,6 +26,11 @@ void SynthEngine::valuesChanged() noexcept
     voices.setVoices (a, all - a);
 }
 
+void SynthEngine::setTables (const WavetableStore::InUse& t) noexcept
+{
+    for (int l = 0; l < kNumLayers; ++l) { layers[l].tables = t.now[l]; layers[l].previousTables = t.previous[l]; }
+}
+
 void SynthEngine::noteOn (int key, int channel, float velocity, bool ignoreLayerChannel) noexcept
 {
     const int strength = juce::roundToInt (velocity * 127.0f);
@@ -80,6 +85,7 @@ Frame SynthEngine::targetFor (int l) const noexcept
         set (fr::width, p[osc::width]);   set (fr::level, p[osc::level]);   set (fr::pan, p[osc::pan]);
         set (fr::sub, p[osc::sub]);       set (fr::noise, p[osc::noise]);   set (fr::detune, p[osc::detune]);
         set (fr::spread, p[osc::spread]); set (fr::drift, p[osc::drift]);   set (fr::drive, p[osc::drive]);
+        set (fr::position, p[osc::position]); set (fr::spectrum, p[osc::spectrum]); set (fr::warp, p[osc::warpAmount]);
     }
     for (int k = 0; k < kNumLinks; ++k) f[(size_t) (fr::link + k)] = v.linkAmount[k];
     f[fr::cutoff] = std::log2 (v.filter[flt::cutoff]);

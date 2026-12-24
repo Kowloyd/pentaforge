@@ -27,6 +27,7 @@ PentaLookAndFeel::PentaLookAndFeel()
     setColour (Slider::textBoxOutlineColourId, Colours::transparentBlack);
     setColour (Slider::textBoxBackgroundColourId, Colours::transparentBlack);
     setColour (TextEditor::backgroundColourId, colours::well);
+    setColour (TextEditor::outlineColourId, colours::panelEdge);
     setColour (TextEditor::textColourId, colours::text);
     setColour (TextEditor::highlightColourId, colours::petrolDark);
     setColour (TextEditor::focusedOutlineColourId, colours::petrol);
@@ -97,7 +98,7 @@ void PentaLookAndFeel::drawButtonText (Graphics& g, TextButton& b, bool, bool)
 {
     g.setFont (font (17.0f, true));
     g.setColour (! b.isEnabled() ? colours::dim.withAlpha (0.4f) : b.getToggleState() ? colours::text : colours::dim);
-    g.drawText (b.getButtonText(), b.getLocalBounds(), Justification::centred);
+    g.drawFittedText (b.getButtonText(), b.getLocalBounds().reduced (5, 0), Justification::centred, 1, 0.7f);
 }
 
 Label* PentaLookAndFeel::createSliderTextBox (Slider& s)

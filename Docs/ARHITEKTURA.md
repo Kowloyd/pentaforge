@@ -51,7 +51,7 @@ Najveći rizik je broj izvora: 16 glasova x 3 oscilatora = 48, a kod FM Matrix e
 |---|---|---|
 | 1 | Osnova, parametri, GUI okvir, svirljiv glas | **Urađeno.** Uključeni su i osnovni filter i envelope |
 | 2 | Layer A/B, tri oscilatora, routing, cijeli Virtual Analog, osnova modulacije | **Urađeno.** Modulacija pomjerena iz faze 7 |
-| 3 | Wavetable i editor | Stranica se pravi uz engine |
+| 3 | Wavetable i editor | **Urađeno.** Stranica se pravi uz engine |
 | 4 | Granular i uvoz sampleova | isto |
 | 5 | Resonator | isto |
 | 6 | FM Matrix | isto |
@@ -60,7 +60,20 @@ Najveći rizik je broj izvora: 16 glasova x 3 oscilatora = 48, a kod FM Matrix e
 | 9 | Efekti, randomize, preseti | |
 | 10 | Optimizacija, završni testovi, sve platforme | GUI je već urađen po fazama |
 
-## Poznata ograničenja faze 2
+## Wavetable
+
+- `CyclicEngine` sadrži sve što dijele engine-i sa jednim ciklusom: unison, FM, PM, sync, sub, šum, shaper.
+  `VirtualAnalogEngine` i `WavetableEngine` samo čitaju ciklus.
+- `Wavetable` je tabela za uređivanje. Frejmovi su nepromjenljivi i dijele se, pa je korak za Undo jeftin.
+- `WavetableBank` je ista tabela pripremljena za sviranje: 21 verzija svakog frejma, u koracima od pola oktave.
+  Zauzima oko 0,15 MB po frejmu, odnosno oko 10 MB za 64 i 40 MB za 256 frejmova. Ista tabela u više oscilatora dijeli memoriju.
+- `WavetableStore` predaje tabele audio niti bez zaključavanja. Audio nit označi šta koristi, a stare tabele se brišu
+  izvan nje, tek kad oznaka nestane.
+
+## Poznata ograničenja faze 3
+
+- Formant warp pravi najviše neželjenih komponenti, do oko -55 dB na visokim notama.
+- Uvoz čita najviše jedan minut snimka. Resinteza traži zvuk sa jasnom visinom tona između 30 i 2000 Hz.
 
 - Hard sync ima najviše neželjenih komponenti, do oko -67 dB na visokim notama (ostalo je ispod -70 dB).
 - Kod cross modulacije povratni signal kasni četiri interna uzorka (oko 0,02 ms).

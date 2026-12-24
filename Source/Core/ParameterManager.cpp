@@ -7,7 +7,7 @@ using namespace juce;
 
 namespace
 {
-constexpr int kPhase1 = 1, kPhase2 = 2; // version hints: hosts sort by them, so each phase gets a higher one
+constexpr int kPhase1 = 1, kPhase2 = 2, kPhase3 = 3; // version hints: hosts sort by them, so each phase gets a higher one
 
 NormalisableRange<float> logRange (float lo, float hi)
 {
@@ -111,6 +111,12 @@ void addLayer (AudioProcessorValueTreeState::ParameterLayout& layout, int l)
             b.choice (id (osc::shaper), n ("Shaper"), { "Off", "Fold", "Saturate", "Clip" }, 0);
             b.real (id (osc::drive), n ("Drive"), unit, 0.3f, percent);
             b.choice (id (osc::output), n ("Output"), { "Filter", "Direct" }, 0);
+            b.choice (id (osc::engine), n ("Engine"), { "Virtual Analog", "Wavetable" }, 0, kPhase3);
+            b.real (id (osc::position), n ("Position"), unit, 0.0f, percent, kPhase3);
+            b.real (id (osc::spectrum), n ("Spectrum"), unit, 1.0f, percent, kPhase3);
+            b.choice (id (osc::warpMode), n ("Warp"), { "Off", "Bend", "Formant" }, 0, kPhase3);
+            b.real (id (osc::warpAmount), n ("Warp Amount"), unit, 0.3f, percent, kPhase3);
+            b.choice (id (osc::frameSteps), n ("Frames"), { "Smooth", "Steps" }, 0, kPhase3);
         }));
 
     layout.add (makeGroup (prefix + "links", "Layer " + letter + " Routing", [&] (Builder b)

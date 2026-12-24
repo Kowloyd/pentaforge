@@ -15,7 +15,9 @@ constexpr Destination kPerOsc[] {
     { "Pan", fr::pan, 1.0f, false }, { "Sub", fr::sub, 1.0f, false }, { "Noise", fr::noise, 1.0f, false },
     { "Detune", fr::detune, 1.0f, false }, { "Spread", fr::spread, 1.0f, false },
     { "Drift", fr::drift, 1.0f, false }, { "Drive", fr::drive, 1.0f, false } };
-static_assert (std::size (kPerOsc) == fr::oscItems);
+constexpr Destination kPerOscPhase3[] {
+    { "Table position", fr::position, 1.0f, false }, { "Spectrum", fr::spectrum, 1.0f, false }, { "Warp", fr::warp, 1.0f, false } };
+static_assert (std::size (kPerOsc) + std::size (kPerOscPhase3) == fr::oscItems);
 
 struct Table
 {
@@ -34,13 +36,18 @@ struct Table
         add ("Layer pan", { "", fr::layerPan, 1.0f, false });
         for (int k = 0; k < kNumLinks; ++k)
             add ("Link " + String (kLinks[k].from + 1) + " > " + String (kLinks[k].to + 1), { "", fr::link + k, 1.0f, false });
-        for (int o = 0; o < kNumOscs; ++o)
-            for (auto d : kPerOsc)
-            {
-                const auto name = "Osc " + String (o + 1) + " " + String (d.name).toLowerCase();
-                d.item = fr::oscItem (o, d.item);
-                add (name, d);
-            }
+        const auto addPerOsc = [this] (const auto& list)
+        {
+            for (int o = 0; o < kNumOscs; ++o)
+                for (auto d : list)
+                {
+                    const auto name = "Osc " + String (o + 1) + " " + String (d.name).toLowerCase();
+                    d.item = fr::oscItem (o, d.item);
+                    add (name, d);
+                }
+        };
+        addPerOsc (kPerOsc);
+        addPerOsc (kPerOscPhase3);
     }
 };
 const Table& table() { static const Table t; return t; }
@@ -54,7 +61,7 @@ void clampFrame (Frame& f) noexcept
         auto& width = f[(size_t) fr::oscItem (o, fr::width)];
         width = juce::jlimit (0.05f, 0.95f, width);
         side (fr::oscItem (o, fr::pan));
-        for (int i : { fr::level, fr::sub, fr::noise, fr::detune, fr::spread, fr::drift, fr::drive }) unit (fr::oscItem (o, i));
+        for (int i : { fr::level, fr::sub, fr::noise, fr::detune, fr::spread, fr::drift, fr::drive, fr::position, fr::spectrum, fr::warp }) unit (fr::oscItem (o, i));
     }
     for (int k = 0; k < kNumLinks; ++k) unit (fr::link + k);
     unit (fr::resonance);

@@ -5,8 +5,8 @@ namespace penta
 using namespace juce;
 namespace { String title (int layer, const char* text) { return String (layer == 0 ? "LAYER A  /  " : "LAYER B  /  ") + text; } }
 
-RoutingPanel::Card::Card (State& s, int l, int o)
-    : display (s, l, o), wave (s, ids::osc (l, o, osc::wave), "Wave"), output (s, ids::osc (l, o, osc::output), "Output"),
+RoutingPanel::Card::Card (State& s, int l, int o, EditorContext& c)
+    : display (s, c.tables, l, o), engine (s, ids::osc (l, o, osc::engine), "Engine"), wave (s, ids::osc (l, o, osc::wave), "Wave"), output (s, ids::osc (l, o, osc::output), "Output"), table (c, l, o),
       level (s, ids::osc (l, o, osc::level), "LEVEL")
 {
 }
@@ -16,14 +16,14 @@ RoutingPanel::Connection::Connection (State& s, int l, int k)
 {
 }
 
-RoutingPanel::RoutingPanel (State& s, int l)
+RoutingPanel::RoutingPanel (State& s, int l, EditorContext& context)
     : Panel (title (l, "OSCILLATORS AND ROUTING")), state (s),
       amount12 (s, ids::link (l, 0, true), "1 > 2"), amount23 (s, ids::link (l, 1, true), "2 > 3"), amount13 (s, ids::link (l, 2, true), "Amount 1 to 3")
 {
     for (int o = 0; o < kNumOscs; ++o)
     {
-        auto* c = cards.add (new Card (s, l, o));
-        for (Component* x : std::initializer_list<Component*> { &c->display, &c->wave, &c->output, &c->level }) addAndMakeVisible (x);
+        auto* c = cards.add (new Card (s, l, o, context));
+        for (Component* x : std::initializer_list<Component*> { &c->display, &c->engine, &c->table, &c->wave, &c->output, &c->level }) addAndMakeVisible (x);
     }
     for (int k = 0; k < kNumLinks; ++k) addAndMakeVisible (links.add (new Connection (s, l, k))->mode);
     for (Component* x : std::initializer_list<Component*> { &amount12, &amount23, &amount13 }) addAndMakeVisible (x);
@@ -31,6 +31,12 @@ RoutingPanel::RoutingPanel (State& s, int l)
 
 void RoutingPanel::refresh()
 {
+    for (auto* c : cards)
+    {
+        const bool table = currentChoice (state, c->engine.getComponentID()) == static_cast<int> (EngineType::wavetable);
+        c->table.setVisible (table);
+        c->wave.setVisible (! table);
+    }
     Component* amounts[] { &amount12, &amount23, &amount13 };
     for (int k = 0; k < kNumLinks; ++k)
     {
@@ -52,10 +58,12 @@ void RoutingPanel::resized()
         auto& c = *cards[o];
         c.area = { r.getX() + o * (cardWidth + gap), r.getY(), cardWidth, r.getHeight() };
         auto a = c.area.reduced (10, 8);
-        a.removeFromTop (22);
-        c.display.setBounds (a.removeFromTop (62));
+        c.engine.setBounds (a.removeFromTop (24).withTrimmedLeft (52));
+        a.removeFromTop (4);
+        c.display.setBounds (a.removeFromTop (56));
         a.removeFromTop (6);
         c.wave.setBounds (a.removeFromTop (28));
+        c.table.setBounds (c.wave.getBounds());
         a.removeFromTop (6);
         auto side = a.removeFromLeft (84);
         c.level.setBounds (a.expanded (4, 0));
@@ -130,9 +138,9 @@ void RoutingPanel::paint (Graphics& g)
     }
 }
 
-MainPage::MainPage (State& s, int l, AudioToGui& link)
-    : LayerView (s, l), routing (s, l), filter (title (l, "FILTER 1")), env (title (l, "AMP ENVELOPE")),
-      response (s, l), curve (s, l, EnvelopeDisplay::Which::amp), scope (link), mode (s, ids::filter (l, flt::mode)),
+MainPage::MainPage (State& s, int l, EditorContext& context)
+    : LayerView (s, l), routing (s, l, context), filter (title (l, "FILTER 1")), env (title (l, "AMP ENVELOPE")),
+      response (s, l), curve (s, l, EnvelopeDisplay::Which::amp), scope (context.audio), mode (s, ids::filter (l, flt::mode)),
       cutoff (s, ids::filter (l, flt::cutoff), "CUTOFF"), resonance (s, ids::filter (l, flt::resonance), "RESONANCE"), keyTrack (s, ids::filter (l, flt::keyTrack), "KEY TRACK"),
       attack (s, ids::ampEnv (l, env::attack), "ATTACK"), decay (s, ids::ampEnv (l, env::decay), "DECAY"), sustain (s, ids::ampEnv (l, env::sustain), "SUSTAIN"),
       release (s, ids::ampEnv (l, env::release), "RELEASE"), velocity (s, ids::velocity (l), "VELOCITY"), volume (s, ids::global (global::volume), "VOLUME")
