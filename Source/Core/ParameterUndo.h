@@ -62,6 +62,14 @@ public:
         history.perform (new ShapeChange (store, layer, oldShapes, newShapes));
     }
 
+    /** Several parameter changes as one step. */
+    struct Group
+    {
+        Group (ParameterUndo& u, const juce::String& name) : owner (u) { owner.history.beginNewTransaction (name); owner.grouped = true; }
+        ~Group() { owner.grouped = false; }
+        ParameterUndo& owner;
+    };
+
     /** For anything kept in a SharedStore. */
     template <typename T> void changeShared (SharedStore<T>& store, int layer, const T& from, const T& to, const juce::String& name)
     {
@@ -145,13 +153,13 @@ private:
         auto& old = before[static_cast<size_t> (index)];
         if (starting) { old = q->getValue(); return; }
         if (juce::approximatelyEqual (old, q->getValue())) return;
-        history.beginNewTransaction (q->getName (64));
+        if (! grouped) history.beginNewTransaction (q->getName (64));
         history.perform (new Change (*q, old, q->getValue()));
     }
 
     juce::AudioProcessor& processor;
     juce::UndoManager history;
     std::vector<float> before;
-    bool replaying = false;
+    bool replaying = false, grouped = false;
 };
 }

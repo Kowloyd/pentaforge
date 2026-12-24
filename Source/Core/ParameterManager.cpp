@@ -1,4 +1,5 @@
 #include "ParameterManager.h"
+#include "../Effects/FxInfo.h"
 #include "../Modulation/ModMatrix.h"
 
 namespace penta
@@ -7,7 +8,7 @@ using namespace juce;
 
 namespace
 {
-constexpr int kPhase1 = 1, kPhase2 = 2, kPhase3 = 3, kPhase4 = 4, kPhase5 = 5, kPhase6 = 6, kPhase7 = 7, kPhase8 = 8; // version hints: hosts sort by them, so each phase gets a higher one
+constexpr int kPhase1 = 1, kPhase2 = 2, kPhase3 = 3, kPhase4 = 4, kPhase5 = 5, kPhase6 = 6, kPhase7 = 7, kPhase8 = 8, kPhase9 = 9; // version hints: hosts sort by them, so each phase gets a higher one
 
 NormalisableRange<float> logRange (float lo, float hi)
 {
@@ -82,6 +83,22 @@ template <typename Fn> std::unique_ptr<AudioProcessorParameterGroup> makeGroup (
 }
 
 const NormalisableRange<float> unit { 0.0f, 1.0f }, bipolar { -1.0f, 1.0f };
+
+void addEffects (AudioProcessorValueTreeState::ParameterLayout& layout, int rack)
+{
+    const String owner (rack == 0 ? "A" : rack == 1 ? "B" : "Master");
+    layout.add (makeGroup (rack == 2 ? "m_fx" : ids::layerPrefix (rack) + "fx", rack == 2 ? String ("Master Effects") : "Layer " + owner + " Effects", [&] (Builder b)
+    {
+        for (int s = 0; s < kNumFxSlots; ++s)
+        {
+            const auto n = owner + " FX" + String (s + 1);
+            b.choice (ids::fx (rack, s, fxp::type), n + " Type", fxNames(), 0, kPhase9);
+            b.choice (ids::fx (rack, s, fxp::stereo), n + " Stereo", { "Stereo", "Middle", "Sides", "Left", "Right" }, 0, kPhase9);
+            b.real (ids::fx (rack, s, fxp::mix), n + " Mix", unit, 0.5f, percent, kPhase9);
+            for (int k = 0; k < kNumFxControls; ++k) b.real (ids::fx (rack, s, fxp::c1 + k), n + " Control " + String (k + 1), unit, 0.5f, percent, kPhase9);
+        }
+    }));
+}
 
 void addLayer (AudioProcessorValueTreeState::ParameterLayout& layout, int l)
 {
@@ -297,6 +314,7 @@ AudioProcessorValueTreeState::ParameterLayout ParameterManager::createLayout()
 {
     AudioProcessorValueTreeState::ParameterLayout layout;
     for (int l = 0; l < kNumLayers; ++l) addLayer (layout, l);
+    for (int rack = 0; rack <= kNumLayers; ++rack) addEffects (layout, rack);
 
     layout.add (makeGroup ("g", "Global", [] (Builder b)
     {
@@ -351,8 +369,12 @@ ParameterManager::ParameterManager (AudioProcessorValueTreeState& s)
         for (int p = 0; p < seq::count; ++p) bind (v.seq[p], ids::seq (l, p));
         for (int p = 0; p < clk::count; ++p) bind (v.clock[p], ids::clock (l, p));
         for (int p = 0; p < layer::count; ++p) bind (v.layer[p], ids::layer (l, p));
+        for (int s = 0; s < kNumFxSlots; ++s)
+            for (int p = 0; p < fxp::count; ++p) bind (v.fx[s][p], ids::fx (l, s, p));
     }
     for (int p = 0; p < global::count; ++p) bind (shape.global[p], ids::global (p));
+    for (int s = 0; s < kNumFxSlots; ++s)
+        for (int p = 0; p < fxp::count; ++p) bind (shape.masterFx[s][p], ids::fx (2, s, p));
     jassert (entries.size() == sizeof (ParameterValues) / sizeof (float)); // nothing forgotten
 }
 

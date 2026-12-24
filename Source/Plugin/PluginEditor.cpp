@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 #include "../GUI/Pages/FilterPage.h"
 #include "../GUI/Pages/FmPage.h"
+#include "../GUI/Pages/FxPage.h"
 #include "../GUI/Pages/GranularPage.h"
 #include "../GUI/Pages/LayersPage.h"
 #include "../GUI/Pages/MainPage.h"
@@ -62,6 +63,7 @@ PentaforgeEditor::PentaforgeEditor (PentaforgeProcessor& p)
     addLayerPage<penta::ModulationPage> ("MOD", context);
     addLayerPage<penta::MatrixPage> ("MATRIX");
     addLayerPage<penta::SequencerPage> ("SEQ", context);
+    addLayerPage<penta::FxPage> ("FX", context);
     addPage ("LAYERS", new penta::LayersPage (p.state));
     addPage ("SYSTEM", new penta::SystemPage (p.state));
 

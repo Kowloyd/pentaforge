@@ -109,7 +109,7 @@ void VoiceManager::silenceAll (int ch) noexcept
         if (ch == 0 || zones.reaches (ch, v.getNote().channel)) v.reset();
 }
 
-void VoiceManager::render (const LayerContext* layers, float tuning, float bendRange, float* left, float* right, int n) noexcept
+void VoiceManager::render (const LayerContext* layers, float tuning, float bendRange, float (&left)[kNumLayers][kChunkSize], float (&right)[kNumLayers][kChunkSize], int n) noexcept
 {
     const auto a = static_cast<float> (1.0 - std::exp (-n / (0.004 * sampleRate)));
     const auto glide = [a] (float& from, float& to, float target) { from = to; to += a * (target - to); };
@@ -133,12 +133,18 @@ void VoiceManager::render (const LayerContext* layers, float tuning, float bendR
         }
 }
 
+const Voice* VoiceManager::newest (int layer) const noexcept
+{
+    const Voice* found = nullptr;
+    for (auto& v : voices)
+        if (v.isSounding() && v.getNote().layer == layer && (found == nullptr || v.getOrder() > found->getOrder())) found = &v;
+    return found;
+}
+
 float VoiceManager::getLfo (int layer, int i) const noexcept
 {
-    const Voice* newest = nullptr;
-    for (auto& v : voices)
-        if (v.isActive() && v.getNote().layer == layer && (newest == nullptr || v.getOrder() > newest->getOrder())) newest = &v;
-    return newest != nullptr ? newest->getLfo (i) : 0.0f;
+    const auto* v = newest (layer);
+    return v != nullptr ? v->getLfo (i) : 0.0f;
 }
 
 int VoiceManager::countActive() const noexcept

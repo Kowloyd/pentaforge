@@ -8,6 +8,8 @@ void SynthEngine::prepare (double rate)
     voices.prepare (rate);
     for (int l = 0; l < kNumLayers; ++l) { layers[l].values = &params.layers[l]; layers[l].patches = patches[l]; layers[l].shapes = &shapes[l]; }
     for (int l = 0; l < kNumLayers; ++l) sequencers[l].prepare (rate, l, *this);
+    for (auto& f : layerFx) f.prepare (rate);
+    masterFx.prepare (rate);
     reset();
 }
 
@@ -15,6 +17,8 @@ void SynthEngine::reset() noexcept
 {
     voices.reset();
     for (auto& s : sequencers) s.reset();
+    for (auto& f : layerFx) f.reset();
+    masterFx.reset();
     for (auto& l : layers) for (int i = 0; i < kNumLfos; ++i) l.lfoStart[i] = l.lfoEnd[i] = 0.0;
     snap = true;
 }
@@ -184,17 +188,49 @@ Frame SynthEngine::targetFor (int l) const noexcept
         set (fr::filterDrive, p[flt::drive]);         set (fr::morph, p[flt::morph]);         set (fr::envAmount, p[flt::envAmount]);
         set (fr::modAmount, p[flt::modAmount]);       set (fr::input, p[flt::input]);         set (fr::output, p[flt::output]);
     }
+    for (int s = 0; s < kNumFxSlots; ++s)
+    {
+        f[(size_t) fr::fx (s, fr::fxMix)] = v.fx[s][fxp::mix];
+        for (int k = 0; k < kNumFxControls; ++k) f[(size_t) fr::fx (s, fr::fxControl1 + k)] = v.fx[s][fxp::c1 + k];
+    }
     f[fr::layerPan] = v.layer[layer::pan];
     const float balance = params.dual() ? params.global[global::balance] : 0.0f;
     f[fr::volume] = juce::Decibels::decibelsToGain (v.layer[layer::volume], kSilenceDb) * juce::jmin (1.0f, 1.0f + (l == 0 ? -balance : balance));
     return f;
 }
 
+/** Each layer through its own chain, then both together through the master chain. The sum ends up in the first buffer. */
+void SynthEngine::applyEffects (float (&l)[kNumLayers][kChunkSize], float (&r)[kNumLayers][kChunkSize], int n) noexcept
+{
+    FxSettings settings[kNumFxSlots];
+    for (int layer = 0; layer < kNumLayers; ++layer)
+    {
+        const auto* note = voices.newest (layer); // effects belong to the layer, so its newest note modulates them
+        const Frame& f = note != nullptr ? note->getFrame() : layers[layer].end;
+        for (int s = 0; s < kNumFxSlots; ++s)
+        {
+            const auto* p = params.layers[layer].fx[s];
+            settings[s].type = static_cast<FxType> (juce::roundToInt (p[fxp::type]));
+            settings[s].stereo = static_cast<FxStereo> (juce::roundToInt (p[fxp::stereo]));
+            settings[s].mix = f[(size_t) fr::fx (s, fr::fxMix)];
+            for (int k = 0; k < kNumFxControls; ++k) settings[s].control[k] = f[(size_t) fr::fx (s, fr::fxControl1 + k)];
+        }
+        layerFx[layer].process (settings, tempo, l[layer], r[layer], n);
+    }
+    for (int i = 0; i < n; ++i) { l[0][i] += l[1][i]; r[0][i] += r[1][i]; }
+    for (int s = 0; s < kNumFxSlots; ++s)
+    {
+        const auto* p = params.masterFx[s];
+        settings[s].type = static_cast<FxType> (juce::roundToInt (p[fxp::type]));
+        settings[s].stereo = static_cast<FxStereo> (juce::roundToInt (p[fxp::stereo]));
+        settings[s].mix = p[fxp::mix];
+        for (int k = 0; k < kNumFxControls; ++k) settings[s].control[k] = p[fxp::c1 + k];
+    }
+    masterFx.process (settings, tempo, l[0], r[0], n);
+}
+
 void SynthEngine::render (float* left, float* right, int numSamples) noexcept
 {
-    juce::FloatVectorOperations::clear (left, numSamples);
-    juce::FloatVectorOperations::clear (right, numSamples);
-
     const Frame targets[kNumLayers] { targetFor (0), targetFor (1) };
     const float volumeTarget = juce::Decibels::decibelsToGain (params.global[global::volume], kSilenceDb);
     const float bypassTarget = params.bypassed() ? 0.0f : 1.0f;
@@ -236,7 +272,14 @@ void SynthEngine::render (float* left, float* right, int numSamples) noexcept
             }
         }
         songBeat += tempo / 60.0 * n / sampleRate;
-        voices.render (layers, params.global[global::tuning], params.global[global::bendRange], left + pos, right + pos, n);
+        float busL[kNumLayers][kChunkSize] {}, busR[kNumLayers][kChunkSize] {};
+        voices.render (layers, params.global[global::tuning], params.global[global::bendRange], busL, busR, n);
+        applyEffects (busL, busR, n);
+        for (int i = 0; i < n; ++i)
+        {
+            left[pos + i] = busL[0][i];
+            right[pos + i] = busR[0][i];
+        }
 
         const float g0 = volume * bypassGain;
         glide (volume, volumeTarget);

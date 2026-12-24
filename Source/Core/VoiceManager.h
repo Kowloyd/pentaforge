@@ -24,8 +24,10 @@ public:
     void releaseAll (int channel) noexcept;  // channel 0: all channels
     void silenceAll (int channel) noexcept;
 
-    void render (const LayerContext*, float tuning, float bendRange, float* left, float* right, int numSamples) noexcept;
+    void render (const LayerContext*, float tuning, float bendRange, float (&left)[kNumLayers][kChunkSize], float (&right)[kNumLayers][kChunkSize], int numSamples) noexcept; // adds each layer to its own buffer
 
+    /** The layer's newest note decides about what the whole layer shares, such as effects. Null in silence. */
+    const Voice* newest (int layer) const noexcept;
     /** The LFOs of the layer's newest note, for display. */
     float getLfo (int layer, int index) const noexcept;
     int countActive() const noexcept;

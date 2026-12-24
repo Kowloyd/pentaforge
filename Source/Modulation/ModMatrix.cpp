@@ -76,6 +76,11 @@ struct Table
             addFilter (f, "output gain", fr::output, 24.0f);
         }
         for (int i = 0; i < kNumLfos; ++i) add ("LFO " + String (i + 1) + " rate", { "", fr::lfoRate + i, 4.0f, false });
+        for (int s = 0; s < kNumFxSlots; ++s)
+        {
+            add ("FX " + String (s + 1) + " mix", { "", fr::fx (s, fr::fxMix), 1.0f, false });
+            for (int k = 0; k < kNumFxControls; ++k) add ("FX " + String (s + 1) + " control " + String (k + 1), { "", fr::fx (s, fr::fxControl1 + k), 1.0f, false });
+        }
     }
 };
 const Table& table() { static const Table t; return t; }
@@ -105,6 +110,7 @@ void clampFrame (Frame& f) noexcept
         limit (fr::fmTime, -3.4f, 3.4f);    // a tenth to ten times
     }
     for (int k = 0; k < kNumLinks; ++k) unit (fr::link + k);
+    for (int k = 0; k < kNumFxSlots * fr::fxItems; ++k) unit (fr::effects + k);
     side (fr::layerPan);
     for (int k = 0; k < kNumFilters; ++k)
     {
@@ -145,7 +151,7 @@ String destinationGroup (int i)
         const int item = table().items[static_cast<size_t> (i)].item % fr::oscItems;
         return n.substring (0, 5) + (item < fr::position ? "" : item < fr::grPosition ? " wavetable" : item < fr::rsExcitation ? " granular" : item < fr::fmDepth ? " resonator" : " FM matrix");
     }
-    return n.startsWith ("Filter ") ? n.substring (0, 8) : n.startsWith ("LFO") ? "LFO rates" : n.startsWith ("Link") ? "Routing" : String();
+    return n.startsWith ("Filter ") ? n.substring (0, 8) : n.startsWith ("LFO") ? "LFO rates" : n.startsWith ("FX ") ? n.substring (0, 4) : n.startsWith ("Link") ? "Routing" : String();
 }
 
 void ActiveSlots::find (const LayerValues& v) noexcept

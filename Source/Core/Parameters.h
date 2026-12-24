@@ -46,6 +46,9 @@ constexpr const char* names[count] { "mode", "start", "rate", "length", "directi
 namespace clk { enum { source, tempo, count }; // of the arpeggiator and the sequencer
 constexpr const char* names[count] { "source", "tempo" }; }
 
+namespace fxp { enum { type, stereo, mix, c1, c2, c3, c4, c5, c6, count };
+constexpr const char* names[count] { "type", "stereo", "mix", "c1", "c2", "c3", "c4", "c5", "c6" }; }
+
 namespace layer
 {
 enum { volume, pan, transpose, octave, detune, keyLow, keyHigh, velocityLow, velocityHigh, channel, count };
@@ -68,12 +71,14 @@ struct LayerValues
     float mod[kNumModSlots][slot::count];
     float arp[arp::count], seq[seq::count], clock[clk::count];
     float layer[layer::count];
+    float fx[kNumFxSlots][fxp::count];
 };
 
 struct ParameterValues
 {
     LayerValues layers[kNumLayers];
     float global[global::count];
+    float masterFx[kNumFxSlots][fxp::count];
     bool dual() const noexcept     { return global[global::mode] > 0.5f; }
     bool bypassed() const noexcept { return global[global::bypass] > 0.5f; }
 };

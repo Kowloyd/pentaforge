@@ -21,7 +21,10 @@ constexpr int filter (int f, int item) { return filters + f * filterItems + item
 constexpr int volume    = filters + kNumFilters * filterItems; // layer volume, linear
 constexpr int layerPan  = volume + 1;
 constexpr int lfoRate   = volume + 2;        // one for each LFO: octaves up or down
-constexpr int size      = lfoRate + kNumLfos;
+enum FxItem { fxMix, fxControl1, fxItems = 1 + kNumFxControls };
+constexpr int effects   = lfoRate + kNumLfos; // positions 0..1
+constexpr int fx (int slot, int item) { return effects + slot * fxItems + item; }
+constexpr int size      = effects + kNumFxSlots * fxItems;
 }
 using Frame = std::array<float, fr::size>;
 }

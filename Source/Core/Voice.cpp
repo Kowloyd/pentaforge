@@ -277,6 +277,7 @@ void Voice::renderPart (const VoiceBlock& b, int offset, int n, float fade0, flo
     renderOscillators (b, layer, from, frame, n);
     const float step = 1.0f / static_cast<float> (n);
 
+    float *outL = b.left[sounding.layer], *outR = b.right[sounding.layer];
     const float base = kVoiceGain * (1.0f - v.env[0][env::velocity] * (1.0f - sounding.velocity * sounding.velocity));
     const auto side = [] (const Frame& f, float sign) { return f[fr::volume] * juce::jmin (1.0f, 1.0f + sign * f[fr::layerPan]); };
     const float l0 = side (from, -1.0f), l1 = side (frame, -1.0f), r0 = side (from, 1.0f), r1 = side (frame, 1.0f);
@@ -289,8 +290,8 @@ void Voice::renderPart (const VoiceBlock& b, int offset, int n, float fade0, flo
         if (settling > 0) { --settling; continue; } // silent, envelope waiting, until the decimators are full
         dip = juce::jlimit (0.0f, 1.0f, dip + dipDirection);
         const float gain = base * amp.next() * lerp (fade0, fade1, t) * dip;
-        b.left[offset + i] += left * gain * lerp (l0, l1, t);
-        b.right[offset + i] += right * gain * lerp (r0, r1, t);
+        outL[offset + i] += left * gain * lerp (l0, l1, t);
+        outR[offset + i] += right * gain * lerp (r0, r1, t);
     }
 }
 

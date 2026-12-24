@@ -58,8 +58,8 @@ struct VoiceBlock
     const MpeZones* zones;
     float mpeBendRange;
     int unisonBudget;    // what the other voices leave over
-    float* left;
-    float* right;
+    float (*left)[kChunkSize];  // one buffer per layer
+    float (*right)[kChunkSize];
     int numSamples;
     double tempo;
     int* grainsLeft;
@@ -96,6 +96,9 @@ public:
     bool matches (int key, int channel) const noexcept { return isActive() && current.key == key && current.channel == channel; }
     const Note& getNote() const noexcept { return current; }
     float getLevel() const noexcept    { return amp.getLevel(); }
+    /** The layer's settings with this note's modulation, as they were at the end of the last chunk. */
+    const Frame& getFrame() const noexcept { return frame; }
+    bool isSounding() const noexcept { return amp.isActive(); }
     float getLfo (int i) const noexcept { return lfoOut[i]; }
     juce::uint32 getOrder() const noexcept { return order; }
     int getUnisonLoad() const noexcept { return isActive() ? load : 0; }

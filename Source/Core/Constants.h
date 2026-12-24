@@ -46,6 +46,12 @@ enum class FilterRouting { serial, parallel, split, join }; // split: 1 > (2 + 3
 /** Step lengths of arpeggiator and sequencer in quarter notes. */
 constexpr int kNumStepLengths = 12;
 constexpr double kStepBeats[kNumStepLengths] { 4, 2, 1, 2.0 / 3, 0.75, 0.5, 1.0 / 3, 0.375, 0.25, 1.0 / 6, 0.125, 1.0 / 12 };
+constexpr int kNumFxSlots = 5;        // in each layer, and as many again for the whole instrument
+constexpr int kNumFxControls = 6;
+enum class FxType { off, reverb, room, hall, plate, shimmer, warpReverb, stereoDelay, pingPong, tapeDelay, grainDelay, chorus, phaser, flanger,
+                    distortion, saturation, bitCrusher, frequencyShifter, ringModulator, spectral, comb, imager, compressor, eq };
+constexpr int kNumFxTypes = 24;
+enum class FxStereo { stereo, middle, sides, left, right }; // which part of the sound a slot works on
 enum class ArpMode { up, down, upDown, random, asPlayed, chord };
 enum class ArpVelocity { played, accent2, accent3, accent4, rise, fall, random };
 enum class Latch { off, hold, latch };

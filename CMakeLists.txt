@@ -63,6 +63,16 @@ target_sources(PentaforgeShared INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Displays.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/KeyboardView.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Filters/Filter.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Effects/FxInfo.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Effects/FxChain.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Effects/ReverbFx.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Effects/DelayFx.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Effects/SweepFx.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Effects/DriveFx.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Effects/ShiftFx.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Effects/SpectralFx.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Effects/ToolFx.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/FxPage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Sequencer/SeqPattern.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Sequencer/LayerSequencer.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/StepEditor.cpp

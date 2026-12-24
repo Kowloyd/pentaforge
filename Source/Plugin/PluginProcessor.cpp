@@ -39,7 +39,10 @@ double PentaforgeProcessor::getTailLengthSeconds() const
         for (int i = e.sustainPoint() + 1; i < e.numPoints(); ++i) total += e.point[i].time;
         return total;
     };
-    return jmax (release (0), v.dual() ? release (1) : 0.0f);
+    bool effects = false;
+    for (int s = 0; s < penta::kNumFxSlots; ++s)
+        effects = effects || v.masterFx[s][penta::fxp::type] > 0.5f || v.layers[0].fx[s][penta::fxp::type] > 0.5f || (v.dual() && v.layers[1].fx[s][penta::fxp::type] > 0.5f);
+    return jmax (release (0), v.dual() ? release (1) : 0.0f) + (effects ? 10.0 : 0.0); // room for echoes and reverbs
 }
 
 void PentaforgeProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)

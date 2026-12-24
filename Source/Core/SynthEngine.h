@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_basics/juce_audio_basics.h>
 #include "VoiceManager.h"
+#include "../Effects/FxChain.h"
 #include "../Engines/Wavetable/WavetableStore.h"
 #include "../SampleManager/SampleStore.h"
 #include "../Sequencer/LayerSequencer.h"
@@ -46,9 +47,11 @@ public:
 private:
     Frame targetFor (int layer) const noexcept;
     void setPedal (int channel, bool down) noexcept;
+    void applyEffects (float (&left)[kNumLayers][kChunkSize], float (&right)[kNumLayers][kChunkSize], int numSamples) noexcept;
     void startNote (const GeneratedNote&) noexcept override;
     void stopNote (std::uint32_t id) noexcept override { voices.stopGenerated (id); }
 
+    FxChain layerFx[kNumLayers], masterFx;
     LayerSequencer sequencers[kNumLayers];
     SeqPattern patterns[kNumLayers];
     PlayedNotes* recorder = nullptr;

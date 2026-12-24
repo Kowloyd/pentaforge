@@ -21,6 +21,8 @@ inline juce::String arp (int l, int p)             { return layerPrefix (l) + "a
 inline juce::String seq (int l, int p)             { return layerPrefix (l) + "seq_" + seq::names[p]; }
 inline juce::String clock (int l, int p)           { return layerPrefix (l) + "clock_" + clk::names[p]; }
 inline juce::String layer (int l, int p)           { return layerPrefix (l) + "layer_" + layer::names[p]; }
+/** rack: 0 and 1 are the layers, 2 is the master chain. */
+inline juce::String fx (int rack, int slot, int p)  { return (rack == 2 ? juce::String ("m_") : layerPrefix (rack)) + "fx" + juce::String (slot + 1) + "_" + fxp::names[p]; }
 inline juce::String global (int p)                 { return juce::String ("g_") + global::names[p]; }
 }
 
