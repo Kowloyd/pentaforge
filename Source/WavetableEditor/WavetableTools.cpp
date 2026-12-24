@@ -365,7 +365,7 @@ String writeWav (const Wavetable& t, const File& file)
     return temp.overwriteTargetFileWithTemporary() ? String() : String ("The file could not be replaced");
 }
 
-File userFolder() { return File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile ("Pentaforge/Wavetables"); }
+File userFolder() { return File::getSpecialLocation (File::userApplicationDataDirectory).getChildFile (SystemStats::getOperatingSystemType() & SystemStats::MacOSX ? "Application Support/Pentaforge/Wavetables" : "Pentaforge/Wavetables"); }
 Array<File> userFiles()
 {
     auto files = userFolder().findChildFiles (File::findFiles, false, "*.wav");

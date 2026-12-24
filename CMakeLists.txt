@@ -26,6 +26,9 @@ else()
 endif()
 
 set(PENTAFORGE_FORMATS VST3 Standalone)
+if(APPLE)
+    list(APPEND PENTAFORGE_FORMATS AU)
+endif()
 
 # --- Shared sources, compiled into both the plugin and the tests -------------
 add_library(PentaforgeShared INTERFACE)
@@ -66,7 +69,7 @@ target_compile_definitions(PentaforgeShared INTERFACE
     PENTAFORGE_VERSION="${PROJECT_VERSION}")
 
 # Linux: optional system libraries are switched off when their headers are absent.
-if(UNIX)
+if(UNIX AND NOT APPLE)
     include(CheckIncludeFile)
     foreach(pair "alsa/asoundlib.h=JUCE_ALSA" "X11/extensions/Xrandr.h=JUCE_USE_XRANDR"
                  "X11/extensions/Xinerama.h=JUCE_USE_XINERAMA" "X11/Xcursor/Xcursor.h=JUCE_USE_XCURSOR"
@@ -98,6 +101,7 @@ juce_add_plugin(Pentaforge
     NEEDS_MIDI_OUTPUT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     VST3_CATEGORIES Instrument Synth
+    AU_MAIN_TYPE kAudioUnitType_MusicDevice
     COPY_PLUGIN_AFTER_BUILD ${PENTAFORGE_INSTALL_PLUGIN})
 
 target_link_libraries(Pentaforge
