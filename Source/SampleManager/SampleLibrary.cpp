@@ -1,4 +1,5 @@
 #include "SampleLibrary.h"
+#include "FactorySamples.h"
 #include "SampleStore.h"
 #include "../Utilities/Decimator.h"
 #include "../WavetableEditor/WavetableTools.h"
@@ -129,6 +130,7 @@ SampleAudioPtr SampleLibrary::load (const File& file, String& problem)
 
 SampleAudioPtr SampleLibrary::find (const String& path, const String& name, const String& fingerprint, StringArray& problems)
 {
+    if (auto built = FactorySamples::find (path)) return built;
     String ignored;
     Array<File> places;
     if (File::isAbsolutePath (path)) places.add (File (path)); // a path from another system may not even be valid here
@@ -275,6 +277,7 @@ SampleMapPtr SampleLibrary::collected (const SampleMap& m, StringArray& problems
     if (! folder().createDirectory()) { problems.add ("The sample folder could not be created"); return nullptr; }
     for (auto& z : zones)
     {
+        if (z.audio->path.startsWith (FactorySamples::kPrefix)) continue; // part of the instrument
         const File source (File::isAbsolutePath (z.audio->path) ? File (z.audio->path) : File());
         if (z.audio->missing() || ! source.existsAsFile()) { problems.add ("\"" + z.audio->name + "\" is missing, so it was not copied"); continue; }
         if (source.isAChildOf (folder())) continue;
@@ -312,6 +315,7 @@ String SampleLibrary::writePackage (const SampleMap& m, const File& file)
     for (int i = 0; i < tree.getNumChildren(); ++i)
     {
         const auto& a = *m.zones[static_cast<size_t> (i)].audio;
+        if (a.path.startsWith (FactorySamples::kPrefix)) continue; // every copy of the instrument has it
         const File source (File::isAbsolutePath (a.path) ? File (a.path) : File());
         if (a.missing() || ! source.existsAsFile()) return "\"" + a.name + "\" is missing, so nothing was packed";
         int index = fingerprints.indexOf (a.fingerprint);
@@ -363,6 +367,7 @@ SampleMapPtr SampleLibrary::readPackage (const File& file, StringArray& problems
     {
         auto zone = tree.getChild (i);
         const auto stored = zone.getProperty ("name").toString();
+        if (FactorySamples::find (zone.getProperty ("path").toString()) != nullptr) continue;
         const int known = unpacked.indexOf (stored);
         if (known >= 0) { zone.setProperty ("path", paths[known], nullptr); continue; }
 

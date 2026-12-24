@@ -30,6 +30,10 @@ if(APPLE)
     list(APPEND PENTAFORGE_FORMATS AU)
 endif()
 
+# --- Factory presets, built into the plugin ------------------------------------
+juce_add_binary_data(PentaforgeData SOURCES Resources/FactoryPresets.txt)
+set_target_properties(PentaforgeData PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
+
 # --- Shared sources, compiled into both the plugin and the tests -------------
 add_library(PentaforgeShared INTERFACE)
 target_sources(PentaforgeShared INTERFACE
@@ -49,6 +53,12 @@ target_sources(PentaforgeShared INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/Wavetable/WavetableBank.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/Wavetable/WavetableEngine.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engines/Wavetable/WavetableStore.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/SampleManager/FactorySamples.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Presets/FactoryPresets.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Presets/PresetManager.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/Randomize/Randomizer.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/PresetsPage.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/RandomPage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/SampleManager/SampleLibrary.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/SampleManager/SampleStore.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/WavetableEditor/Formula.cpp
@@ -95,6 +105,7 @@ target_sources(PentaforgeShared INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/ResonatorPage.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/Source/GUI/Pages/SystemPage.cpp)
 target_include_directories(PentaforgeShared INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
+target_link_libraries(PentaforgeShared INTERFACE PentaforgeData)
 target_compile_definitions(PentaforgeShared INTERFACE
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0

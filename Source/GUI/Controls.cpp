@@ -1,13 +1,15 @@
 #include "Controls.h"
+#include "../Randomize/ParameterLocks.h"
 
 namespace penta
 {
 using namespace juce;
 
 Knob::Knob (State& s, const String& id, const String& caption)
-    : slider (Slider::RotaryHorizontalVerticalDrag, Slider::TextBoxBelow), attachment (s, id, slider)
+    : state (s), slider (Slider::RotaryHorizontalVerticalDrag, Slider::TextBoxBelow), attachment (s, id, slider)
 {
     setComponentID (id);
+    slider.addMouseListener (this, false);
     label.setText (caption, dontSendNotification);
     label.setFont (font (16.0f, true));
     label.setColour (Label::textColourId, colours::dim);
@@ -27,6 +29,29 @@ void Knob::resized()
     label.setBounds (r.removeFromTop (22));
     slider.setTextBoxStyle (Slider::TextBoxBelow, false, jmin (110, getWidth() - 14), 24);
     slider.setBounds (r);
+}
+
+void Knob::mouseDown (const MouseEvent& e)
+{
+    if (! e.mods.isPopupMenu()) return;
+    const auto id = getComponentID();
+    const bool locked = ParameterLocks::isLocked (state, id);
+    PopupMenu menu;
+    menu.addItem (1, "Lock against RANDOM", true, locked);
+    const Component::SafePointer<Knob> safe (this);
+    menu.showMenuAsync (PopupMenu::Options().withMousePosition(), [safe, id, locked] (int result)
+    {
+        if (safe == nullptr || result != 1) return;
+        ParameterLocks::set (safe->state, id, ! locked);
+        safe->repaint();
+    });
+}
+
+void Knob::paintOverChildren (Graphics& g)
+{
+    if (! ParameterLocks::isLocked (state, getComponentID())) return;
+    g.setColour (findColour (accentBrightId, true));
+    g.fillEllipse (static_cast<float> (getWidth()) - 11.0f, 7.0f, 7.0f, 7.0f);
 }
 
 void Knob::enablementChanged()

@@ -1,4 +1,5 @@
 #include "GranularPage.h"
+#include "../../SampleManager/FactorySamples.h"
 
 namespace penta
 {
@@ -234,6 +235,19 @@ GranularPage::GranularPage (State& s, int l, EditorContext& c)
     for (int o = 0; o < kNumOscs; ++o)
         oscButtons[o] = &button (browserPanel, "OSC " + String (o + 1), "Edit the samples of oscillator " + String (o + 1), [this, o] { showOscillator (o); });
     homeButton    = &button (browserPanel, "MY SAMPLES", "Your sample folder, where collected samples go", [this] { SampleLibrary::folder().createDirectory(); browse (SampleLibrary::folder()); });
+    factoryButton = &button (browserPanel, "FACTORY", "Sounds that come with the instrument", [this]
+    {
+        PopupMenu menu;
+        for (int i = 0; i < FactorySamples::names().size(); ++i) menu.addItem (i + 1, FactorySamples::names()[i]);
+        const Component::SafePointer<GranularPage> safe (this);
+        menu.showMenuAsync (PopupMenu::Options().withTargetComponent (*factoryButton), [safe] (int result)
+        {
+            if (safe == nullptr || result <= 0) return;
+            safe->context.undo.changeSamples (safe->context.samples, safe->layer, safe->oscillator, FactorySamples::map (result - 1));
+            safe->say ("Loaded " + FactorySamples::names()[result - 1]);
+            safe->refresh();
+        });
+    });
     upButton      = &button (browserPanel, "UP", "The folder above this one", [this] { browse (folder.getParentDirectory()); });
     replaceButton = &button (browserPanel, "LOAD", "Use the selected file instead of what is there now", [this] { openRow (files.selected()); });
     addButton     = &button (browserPanel, "ADD ZONE", "Add the selected file as one more zone", [this]
@@ -594,7 +608,7 @@ void GranularPage::resized()
     path.setBounds (place);
     status.setBounds (b.removeFromBottom (22));
     b.removeFromBottom (6);
-    inRow (b.removeFromBottom (30), { replaceButton, addButton });
+    inRow (b.removeFromBottom (30), { replaceButton, addButton, factoryButton });
     b.removeFromBottom (6);
     files.setBounds (b);
 

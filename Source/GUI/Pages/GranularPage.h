@@ -112,7 +112,7 @@ private:
     juce::ComboBox slicing;
     juce::OwnedArray<juce::TextButton> buttons;
     juce::TextButton* oscButtons[kNumOscs] {};
-    juce::TextButton *upButton, *homeButton, *addButton, *replaceButton, *loopButton, *reverseButton, *removeButton, *mapButton, *detectButton, *locateButton, *collectButton, *packButton;
+    juce::TextButton *upButton, *homeButton, *addButton, *replaceButton, *loopButton, *reverseButton, *removeButton, *mapButton, *detectButton, *locateButton, *collectButton, *packButton, *factoryButton;
     std::unique_ptr<juce::FileChooser> dialog;
 };
 }

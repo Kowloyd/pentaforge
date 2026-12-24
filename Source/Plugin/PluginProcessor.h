@@ -3,6 +3,8 @@
 #include "../Core/ParameterManager.h"
 #include "../Core/ParameterUndo.h"
 #include "../Core/SynthEngine.h"
+#include "../Presets/PresetManager.h"
+#include "../Randomize/Randomizer.h"
 #include "../Utilities/AudioToGui.h"
 
 class PentaforgeProcessor final : public juce::AudioProcessor
@@ -42,6 +44,21 @@ public:
     penta::FmPatchStore patches;
     penta::ModShapeStore shapes;
     penta::SharedStore<penta::SeqPattern> sequences;
+    /** Everything a preset holds. */
+    juce::ValueTree getSound();
+    /** Puts a sound in place. Settings of the instrument itself, such as tuning and MPE, stay as they are. */
+    juce::StringArray setSound (const juce::ValueTree&);
+
+    // For the editor, on the message thread
+    juce::String loadPreset (int index);    // returns problems, empty if all went well
+    void stepPreset (int direction);
+    void randomise (int layer, bool bothLayers);
+    void compare (int slot);                // keeps two sounds and moves between them
+    penta::PresetManager presets { "PentaforgeState" };
+    juce::String presetKey, presetName { "Default" };
+    penta::Randomizer::Options randomOptions;
+    int compareSlot = 0;
+
     penta::AudioToGui toGui;
     penta::NoteQueue screenKeys;
     std::atomic<float> editorScale { 0.0f }; // 0: not chosen yet
@@ -50,6 +67,10 @@ public:
     juce::StringArray takeLoadProblems();
 
 private:
+    juce::ValueTree collect();
+    juce::StringArray distribute (juce::ValueTree);
+    juce::ValueTree otherSound; // of COMPARE
+    juce::Random random;
     juce::CriticalSection problemLock;
     juce::StringArray loadProblems;
     static constexpr int kStateVersion = 6; // 2 added wavetables, 3 samples, 4 FM patches, 5 modulation shapes, 6 sequences

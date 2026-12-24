@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "../Randomize/ParameterLocks.h"
 
 using namespace juce;
 
@@ -127,21 +128,48 @@ void PentaforgeProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& 
     }
 }
 
-void PentaforgeProcessor::getStateInformation (MemoryBlock& dest)
+/** The parameters with everything that is kept outside of them. */
+ValueTree PentaforgeProcessor::collect()
 {
     auto tree = state.copyState();
+    const auto put = [&tree] (const ValueTree& child)
+    {
+        tree.removeChild (tree.getChildWithName (child.getType()), nullptr);
+        tree.appendChild (child, nullptr);
+    };
+    put (wavetables.save());
+    put (samples.save());
+    put (patches.save());
+    put (shapes.save());
+    put (sequences.save());
+    return tree;
+}
+
+/** The reverse. Returns messages about what could not be found. */
+StringArray PentaforgeProcessor::distribute (ValueTree tree)
+{
+    const auto take = [&tree] (const char* type)
+    {
+        auto child = tree.getChildWithName (type); // projects from before it existed have none
+        tree.removeChild (child, nullptr);         // held by the stores, not by the parameters
+        return child;
+    };
+    auto problems = wavetables.load (take (penta::WavetableStore::kTreeType));
+    problems.addArray (samples.load (take (penta::SampleStore::kTreeType)));
+    patches.load (take (penta::FmPatchStore::kTreeType));
+    shapes.load (take (penta::ModShapeStore::kTreeType));
+    sequences.load (take (penta::SeqPattern::kTreeType));
+    state.replaceState (tree);
+    return problems;
+}
+
+void PentaforgeProcessor::getStateInformation (MemoryBlock& dest)
+{
+    auto tree = collect();
     tree.setProperty ("stateVersion", kStateVersion, nullptr);
     tree.setProperty ("editorScale", editorScale.load(), nullptr);
-    tree.removeChild (tree.getChildWithName (penta::WavetableStore::kTreeType), nullptr);
-    tree.appendChild (wavetables.save(), nullptr);
-    tree.removeChild (tree.getChildWithName (penta::SampleStore::kTreeType), nullptr);
-    tree.appendChild (samples.save(), nullptr);
-    tree.removeChild (tree.getChildWithName (penta::FmPatchStore::kTreeType), nullptr);
-    tree.appendChild (patches.save(), nullptr);
-    tree.removeChild (tree.getChildWithName (penta::ModShapeStore::kTreeType), nullptr);
-    tree.appendChild (shapes.save(), nullptr);
-    tree.removeChild (tree.getChildWithName (penta::SeqPattern::kTreeType), nullptr);
-    tree.appendChild (sequences.save(), nullptr);
+    tree.setProperty ("presetKey", presetKey, nullptr);
+    tree.setProperty ("presetName", presetName, nullptr);
     if (const auto xml = tree.createXml()) copyXmlToBinary (*xml, dest);
 }
 
@@ -152,22 +180,92 @@ void PentaforgeProcessor::setStateInformation (const void* data, int size)
 
     auto tree = ValueTree::fromXml (*xml);
     editorScale = static_cast<float> (tree.getProperty ("editorScale", 0.0f));
+    presetKey = tree.getProperty ("presetKey").toString();
+    presetName = tree.getProperty ("presetName", "Project").toString();
+    const auto problems = distribute (tree);
     {
-        auto problems = wavetables.load (tree.getChildWithName (penta::WavetableStore::kTreeType)); // projects before version 2 have none
-        problems.addArray (samples.load (tree.getChildWithName (penta::SampleStore::kTreeType)));
         const ScopedLock s (problemLock);
         loadProblems = problems;
     }
-    tree.removeChild (tree.getChildWithName (penta::WavetableStore::kTreeType), nullptr); // held by the stores, not by the parameters
-    tree.removeChild (tree.getChildWithName (penta::SampleStore::kTreeType), nullptr);
-    patches.load (tree.getChildWithName (penta::FmPatchStore::kTreeType));
-    tree.removeChild (tree.getChildWithName (penta::FmPatchStore::kTreeType), nullptr);
-    shapes.load (tree.getChildWithName (penta::ModShapeStore::kTreeType));
-    tree.removeChild (tree.getChildWithName (penta::ModShapeStore::kTreeType), nullptr);
-    sequences.load (tree.getChildWithName (penta::SeqPattern::kTreeType));
-    tree.removeChild (tree.getChildWithName (penta::SeqPattern::kTreeType), nullptr);
-    state.replaceState (tree);
     undo.clear();
+}
+
+//==============================================================================
+namespace
+{
+/** Belong to the instrument and the player rather than to a sound. */
+StringArray setupParameters()
+{
+    using namespace penta;
+    StringArray list;
+    for (int p : { global::volume, global::tuning, global::bendRange, global::polyphony, global::bypass, global::mpe, global::mpeLower, global::mpeUpper, global::mpeBend }) list.add (ids::global (p));
+    return list;
+}
+}
+
+ValueTree PentaforgeProcessor::getSound()
+{
+    auto tree = collect();
+    tree.removeAllProperties (nullptr);
+    for (const auto& id : setupParameters()) tree.removeChild (tree.getChildWithProperty ("id", id), nullptr);
+    return tree;
+}
+
+StringArray PentaforgeProcessor::setSound (const ValueTree& sound)
+{
+    auto tree = sound.createCopy();
+    const auto now = state.copyState();
+    if (now.hasProperty (penta::ParameterLocks::kProperty)) tree.setProperty (penta::ParameterLocks::kProperty, now.getProperty (penta::ParameterLocks::kProperty), nullptr);
+    for (const auto& id : setupParameters())
+    {
+        tree.removeChild (tree.getChildWithProperty ("id", id), nullptr);
+        ValueTree node ("PARAM");
+        node.setProperty ("id", id, nullptr);
+        node.setProperty ("value", state.getRawParameterValue (id)->load(), nullptr);
+        tree.appendChild (node, nullptr);
+    }
+    return distribute (tree);
+}
+
+String PentaforgeProcessor::loadPreset (int index)
+{
+    if (! isPositiveAndBelow (index, static_cast<int> (presets.all().size()))) return {};
+    const auto preset = presets.all()[static_cast<size_t> (index)];
+    StringArray problems;
+    const auto sound = presets.read (preset, problems);
+    if (! sound.isValid()) return problems.joinIntoString ("\n");
+    const auto before = getSound();
+    problems.addArray (setSound (sound));
+    undo.changeSound (before, getSound(), [this] (const ValueTree& t) { setSound (t); }, "Preset " + preset.name);
+    presetKey = preset.key();
+    presetName = preset.name;
+    return problems.joinIntoString ("\n");
+}
+
+void PentaforgeProcessor::stepPreset (int direction)
+{
+    const int count = static_cast<int> (presets.all().size());
+    if (count == 0) return;
+    const int now = presets.indexOf (presetKey);
+    loadPreset (now < 0 ? 0 : (now + direction + count) % count);
+}
+
+void PentaforgeProcessor::randomise (int layer, bool bothLayers)
+{
+    const auto before = getSound();
+    penta::Randomizer randomizer ({ state, wavetables, samples, patches, shapes, sequences }, random);
+    for (int l = 0; l < penta::kNumLayers; ++l)
+        if (bothLayers || l == layer) randomizer.run (l, randomOptions);
+    undo.changeSound (before, getSound(), [this] (const ValueTree& t) { setSound (t); }, "Random");
+}
+
+void PentaforgeProcessor::compare (int slot)
+{
+    if (slot == compareSlot) return;
+    const auto current = getSound();
+    if (otherSound.isValid()) setSound (otherSound); // the first time both are the same
+    otherSound = current;
+    compareSlot = slot;
 }
 
 StringArray PentaforgeProcessor::takeLoadProblems()

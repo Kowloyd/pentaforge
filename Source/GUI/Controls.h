@@ -17,7 +17,11 @@ public:
     void enablementChanged() override;
     void setCaption (const juce::String& t) { label.setText (t, juce::dontSendNotification); }
 
+    void mouseDown (const juce::MouseEvent&) override; // right-click: lock against RANDOM
+    void paintOverChildren (juce::Graphics&) override;
+
 private:
+    State& state;
     juce::Label label;
     juce::Slider slider;
     State::SliderAttachment attachment;

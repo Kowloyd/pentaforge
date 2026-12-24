@@ -62,6 +62,13 @@ public:
         history.perform (new ShapeChange (store, layer, oldShapes, newShapes));
     }
 
+    /** A completely new sound, for presets and RANDOM. apply puts one in place; the new one already is. */
+    void changeSound (const juce::ValueTree& from, const juce::ValueTree& to, std::function<void (const juce::ValueTree&)> apply, const juce::String& name)
+    {
+        history.beginNewTransaction (name);
+        history.perform (new SoundChange (from, to, std::move (apply)));
+    }
+
     /** Several parameter changes as one step. */
     struct Group
     {
@@ -79,6 +86,16 @@ public:
     }
 
 private:
+    struct SoundChange final : juce::UndoableAction
+    {
+        SoundChange (juce::ValueTree a, juce::ValueTree b, std::function<void (const juce::ValueTree&)> f) : from (std::move (a)), to (std::move (b)), apply (std::move (f)) {}
+        bool perform() override { if (done) apply (to); done = true; return true; }
+        bool undo() override    { apply (from); return true; }
+        juce::ValueTree from, to;
+        std::function<void (const juce::ValueTree&)> apply;
+        bool done = false; // the first time the sound is there already
+    };
+
     template <typename T> struct SharedChange final : juce::UndoableAction
     {
         SharedChange (SharedStore<T>& s, int l, const T& a, const T& b) : store (s), layer (l), from (a), to (b) {}

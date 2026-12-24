@@ -8,6 +8,8 @@
 #include "../GUI/Pages/MatrixPage.h"
 #include "../GUI/Pages/ModulationPage.h"
 #include "../GUI/Pages/OscillatorPage.h"
+#include "../GUI/Pages/PresetsPage.h"
+#include "../GUI/Pages/RandomPage.h"
 #include "../GUI/Pages/ResonatorPage.h"
 #include "../GUI/Pages/SequencerPage.h"
 #include "../GUI/Pages/WavetablePage.h"
@@ -29,21 +31,21 @@ PentaforgeEditor::PentaforgeEditor (PentaforgeProcessor& p)
     // Only pages that work are listed. A new page is one more line here.
     addLayerPage<penta::MainPage> ("MAIN", context);
     addLayerPage<penta::OscillatorPage> ("OSC", context);
-    addLayerPage<penta::WavetablePage> ("TABLE", context);
+    addLayerPage<penta::WavetablePage> ("WAVETABLE", context);
     const int tableIndex = pages.size() - 1;
     context.editTable = [this, tableIndex] (int oscillator)
     {
         static_cast<penta::BothLayers<penta::WavetablePage>*> (pages[tableIndex])->forLayer (layer).showOscillator (oscillator);
         showPage (tableIndex);
     };
-    addLayerPage<penta::GranularPage> ("GRAIN", context);
+    addLayerPage<penta::GranularPage> ("GRANULAR", context);
     const int sampleIndex = pages.size() - 1;
     context.editSamples = [this, sampleIndex] (int oscillator)
     {
         static_cast<penta::BothLayers<penta::GranularPage>*> (pages[sampleIndex])->forLayer (layer).showOscillator (oscillator);
         showPage (sampleIndex);
     };
-    addLayerPage<penta::ResonatorPage> ("RESO", context);
+    addLayerPage<penta::ResonatorPage> ("RESONATOR", context);
     const int resonatorIndex = pages.size() - 1;
     context.editResonator = [this, resonatorIndex] (int oscillator)
     {
@@ -64,7 +66,10 @@ PentaforgeEditor::PentaforgeEditor (PentaforgeProcessor& p)
     addLayerPage<penta::MatrixPage> ("MATRIX");
     addLayerPage<penta::SequencerPage> ("SEQ", context);
     addLayerPage<penta::FxPage> ("FX", context);
+    addLayerPage<penta::RandomPage> ("RANDOM", p);
     addPage ("LAYERS", new penta::LayersPage (p.state));
+    addPage ("PRESETS", new penta::PresetsPage (p));
+    const int presetIndex = pages.size() - 1;
     addPage ("SYSTEM", new penta::SystemPage (p.state));
 
     for (int l = 0; l < penta::kNumLayers; ++l)
@@ -92,24 +97,54 @@ PentaforgeEditor::PentaforgeEditor (PentaforgeProcessor& p)
         l->setBorderSize ({ 0, 0, 0, 0 });
         l->setJustificationType (Justification::centredRight);
     }
-    for (Component* c : std::initializer_list<Component*> { &undo, &redo, &bypass, &scale, &cpu, &voices, &keyboard })
+    preset.setTooltip ("Open the list of presets");
+    preset.onClick = [this, presetIndex] { showPage (presetIndex); };
+    previous.onClick = [this] { processor.stepPreset (-1); };
+    next.onClick = [this] { processor.stepPreset (1); };
+    for (int i = 0; i < 2; ++i)
+    {
+        compare[i].setButtonText ("SOUND " + String (i + 1));
+        compare[i].setTooltip ("Keeps two versions of the sound, to compare them");
+        compare[i].onClick = [this, i] { processor.compare (i); };
+    }
+    for (Component* c : std::initializer_list<Component*> { &undo, &redo, &bypass, &scale, &cpu, &voices, &keyboard, &previous, &preset, &next, &compare[0], &compare[1] })
         canvas.addAndMakeVisible (c);
 
-    auto head = Rectangle<int> (kWidth, 70).reduced (18, 15);
-    head.removeFromLeft (170);
-    for (auto* t : tabs) t->setBounds (head.removeFromLeft (GlyphArrangement::getStringWidthInt (penta::font (17.0f, true), t->getButtonText()) + 17).withTrimmedRight (4));
-    head.removeFromLeft (8);
-    for (auto& b : layerButtons) b.setBounds (head.removeFromLeft (80).withTrimmedRight (5));
+    // First line: the sound and the instrument. Second line: the pages.
+    auto head = Rectangle<int> (kWidth, 38).reduced (18, 4).withTrimmedTop (2);
+    head.removeFromLeft (190);
+    previous.setBounds (head.removeFromLeft (32));
+    head.removeFromLeft (4);
+    preset.setBounds (head.removeFromLeft (330));
+    head.removeFromLeft (4);
+    next.setBounds (head.removeFromLeft (32));
+    head.removeFromLeft (16);
+    for (auto& b : compare) b.setBounds (head.removeFromLeft (92).withTrimmedRight (4));
     scale.setBounds (head.removeFromRight (90));
-    head.removeFromRight (8);
-    bypass.setBounds (head.removeFromRight (90));
-    head.removeFromRight (8);
-    redo.setBounds (head.removeFromRight (66));
     head.removeFromRight (6);
-    undo.setBounds (head.removeFromRight (66));
-    head.removeFromRight (8);
-    cpu.setBounds (head.removeFromTop (head.getHeight() / 2));
-    voices.setBounds (head);
+    bypass.setBounds (head.removeFromRight (90));
+    head.removeFromRight (16);
+    redo.setBounds (head.removeFromRight (70));
+    head.removeFromRight (4);
+    undo.setBounds (head.removeFromRight (70));
+    head.removeFromRight (16);
+    voices.setBounds (head.removeFromRight (110));
+    cpu.setBounds (head.removeFromRight (90));
+
+    auto line = Rectangle<int> (0, 38, kWidth, 34).reduced (18, 2);
+    auto layers = line.removeFromRight (176);
+    line.removeFromRight (8);
+    int wanted = 0;
+    const auto widthOf = [] (const TextButton& t) { return GlyphArrangement::getStringWidthInt (penta::font (17.0f, true), t.getButtonText()) + 20; };
+    for (auto* t : tabs) wanted += widthOf (*t);
+    int x = 0;
+    for (auto* t : tabs) // shares out what is left, or a small lack of it
+    {
+        const int x0 = line.getX() + x * line.getWidth() / wanted;
+        x += widthOf (*t);
+        t->setBounds (x0, line.getY(), line.getX() + x * line.getWidth() / wanted - x0 - 4, line.getHeight());
+    }
+    for (auto& b : layerButtons) b.setBounds (layers.removeFromLeft (88).withTrimmedRight (4));
     keyboard.setBounds (18, kHeight - 148, kWidth - 36, 130);
     showLayer (0);
     showPage (0);
@@ -195,6 +230,8 @@ void PentaforgeEditor::timerCallback()
     layerButtons[1].setEnabled (dual);
     if (! dual && layer == 1) showLayer (0);
     processor.samples.deleteUnused(); // replaced samples can be large
+    preset.setButtonText (processor.presetName);
+    for (int i = 0; i < 2; ++i) compare[i].setToggleState (processor.compareSlot == i, dontSendNotification);
     undo.setEnabled (processor.undo.canUndo());
     redo.setEnabled (processor.undo.canRedo());
 }
@@ -204,6 +241,6 @@ void PentaforgeEditor::paint (Graphics& g) { g.fillAll (colours::background); }
 void PentaforgeEditor::Canvas::paint (Graphics& g)
 {
     g.setColour (colours::text);
-    g.setFont (penta::font (25.0f, true));
-    g.drawText ("PENTAFORGE", 18, 15, 220, 40, Justification::centredLeft);
+    g.setFont (penta::font (24.0f, true));
+    g.drawText ("PENTAFORGE", 18, 4, 190, 34, Justification::centredLeft);
 }

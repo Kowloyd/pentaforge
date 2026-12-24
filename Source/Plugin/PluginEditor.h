@@ -38,6 +38,7 @@ private:
     juce::TextButton layerButtons[penta::kNumLayers];
     int layer = 0;
     juce::TextButton undo { "UNDO" }, redo { "REDO" }, bypass { "BYPASS" };
+    juce::TextButton previous { "<" }, preset, next { ">" }, compare[2];
     juce::AudioProcessorValueTreeState::ButtonAttachment bypassAttachment;
     juce::ComboBox scale;
     juce::Label cpu, voices;
