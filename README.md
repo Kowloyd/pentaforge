@@ -37,13 +37,6 @@ pa u „Developer PowerShell“ prozoru:
 Kopirajte `build\Pentaforge_artefacts\Release\VST3\Pentaforge.vst3`
 u `C:\Program Files\Common Files\VST3`.
 
-**macOS:** instalirajte Xcode, pa u Terminalu:
-
-    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DPENTAFORGE_INSTALL_PLUGIN=ON
-    cmake --build build --parallel 4
-
-VST3 i AU se sami kopiraju u `~/Library/Audio/Plug-Ins`.
-
 **Linux (Debian/Ubuntu):**
 
     sudo apt install build-essential cmake git libasound2-dev libfreetype-dev libfontconfig1-dev \

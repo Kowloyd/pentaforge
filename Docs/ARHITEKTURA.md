@@ -58,7 +58,7 @@ Najveći rizik je broj izvora: 16 glasova x 3 oscilatora = 48, a kod FM Matrix e
 | 7 | Svi modeli filtera, 6 envelopa i 6 LFO-a po sloju, cijela matrica | Proširuje osnovu iz faze 2 |
 | 8 | MPE, arpeggiator, sekvencer | |
 | 9 | Efekti, randomize, preseti | |
-| 10 | Optimizacija, završni testovi, sve platforme | GUI je već urađen po fazama |
+| 10 | Optimizacija, završni testovi, Windows i Linux | macOS i AU su izbačeni po dogovoru; GUI je već urađen po fazama |
 
 ## Wavetable
 

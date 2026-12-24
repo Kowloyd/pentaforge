@@ -419,7 +419,7 @@ void WavetablePage::resized()
     right.removeFromTop (gap);
     shapePanel.setBounds (right);
 
-    const auto next = [] (Rectangle<int>& a) { const auto row = a.removeFromTop (line); a.removeFromTop (space); return row; };
+    const auto next = [&] (Rectangle<int>& a) { const auto row = a.removeFromTop (line); a.removeFromTop (space); return row; };
     auto t = tablePanel.content();
     inRow (next (t), { oscButtons[0], oscButtons[1], oscButtons[2] });
     chooser.setBounds (next (t));
