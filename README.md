@@ -1,9 +1,9 @@
-# Pentaforge 0.10.1 (faze 8, 9 i 10)
+# Pentaforge 0.10.1
 
 Softverski sintisajzer za ličnu upotrebu: C++17, JUCE 9.0.7, CMake. Radno ime.
 
 > **Status:** faze 1 do 7 su kompajlirane i testirane na Windowsu, macOS-u i Linuxu (verzija 0.7.0).
-> Faze 8, 9 i 10 su kompajlirane i prolaze automatske testove na Linuxu; stanje za Windows i macOS vidi se u kartici Actions.
+> Faze 8, 9 i 10 (verzija 0.10.1) prolaze automatske testove na Windowsu i Linuxu. Za macOS još nijesu kompajlirane.
 > Nije isprobano u pravom DAW-u, niti su preseti provjereni slušanjem.
 
 ## Šta radi
